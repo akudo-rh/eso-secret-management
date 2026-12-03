@@ -8,9 +8,11 @@ OpenShift on OCI 上の ESO が OCI Vault からシークレットを取得す�
 
 ## 1. 位置づけ
 
-3 方式のうち、Workload Identity は **ServiceAccount (SA) 単位**で権限を分けられ、**秘密鍵を OpenShift に置かない**。AWS の STS (ROSA で検証済み) と同じ考え方で、アプリの Namespace ごとに取得できるシークレットを OCI の IAM で分離できる。本命と位置づける。
+3 方式のうち、Workload Identity は ServiceAccount (SA) 単位で権限を分けられ、秘密鍵を OpenShift に置かない。
+ただし、「Workload Identity 連携では、API 秘密鍵（User Principal）の保持は不要になるが、代わりにトークン交換 API を呼び出すための 『OAuth クライアントシークレット』を OpenShift 上の Secret として管理する必要がある。
+つまり、長期の秘密情報が完全にゼロになるわけではなく、『単体で悪用可能な API 鍵』から『有効な SA の JWT と組み合わせないと機能しないクライアントシークレット』へリスクを低減する方式と捉えられる（長期 Secret を完全にゼロにできるのは Instance Principal のみ）。
 
-ただし、OCI 側の仕組みが 2 種類あり、ESO が対応しているのは **OKE 向け**の方だけである。ここを分けて理解する必要がある。
+OCI 側の仕組みが 2 種類あり、ここを分けて理解する必要がある。
 
 | 仕組み | 対象 | 概要 | ESO の対応 |
 |---|---|---|---|
