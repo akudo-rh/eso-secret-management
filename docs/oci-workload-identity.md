@@ -17,7 +17,6 @@ OpenShift on OCI 上の ESO が OCI Vault からシークレットを取得す�
 | OKE の Workload Identity | OKE の Enhanced クラスタのみ ✔ | SDK の OKE 用プロバイダーが認証する。IAM ポリシーに `request.principal.type = 'workload'`、Namespace、SA 名、クラスタ OCID を書く ✔ | ESO の `principalType: Workload` ✔ (公式は OKE 向けと明記) |
 | アイデンティティ・ドメインのトークン交換 | OKE 以外 (OpenShift など) | 外部の JWT を、OCI の短期トークン (UPST) に交換する ✔ | **？ 未確認** (ESO の対応が見えていない) |
 
-本書は、OpenShift に当てはまる後者 (トークン交換) を前提に説明する。なお、OCI の自己管理 Kubernetes 向け Workload Identity の解説ブログは、今回取得できなかった (HTTP 403)。具体的な手順は公式の資料で確認が必要。
 
 ## 2. 処理の流れ
 
