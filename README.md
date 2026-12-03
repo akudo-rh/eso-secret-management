@@ -314,6 +314,7 @@ Allow <誰が> to <何をする> <何に> in compartment <どこで> where <条�
 ## 付録: 参照ドキュメント
 - [eso-rosa-verification.md](docs/eso-rosa-verification.md) — ROSA 版の手順
 - [eso-oci-vault-verification.md](docs/eso-oci-vault-verification.md) — OCI 版の手順と検証結果
+- [oci-instance-principal.md](docs/oci-instance-principal.md) — OCI Vault の認証方式: Instance Principal の処理方式と比較（未検証）
 - [External Secrets Operator for Red Hat OpenShift (OCP 4.20)](https://docs.redhat.com/en/documentation/openshift_container_platform/4.20/html/security_and_compliance/external-secrets-operator-for-red-hat-openshift) — Red Hat 公式。動作確認済みの保管庫の一覧
 - [ExternalSecret API (external-secrets.io)](https://external-secrets.io/latest/api/externalsecret/) — `refreshInterval` と `refreshPolicy` の仕様
 - [Oracle Vault provider (external-secrets.io)](https://external-secrets.io/latest/provider/oracle-vault/) — OCI の認証方式 (User / Instance Principal / Workload Identity)
