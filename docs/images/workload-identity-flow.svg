@@ -1,0 +1,49 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 80 1200 400" width="900" height="300" font-family="'Noto Sans JP','Noto Sans CJK JP','Hiragino Sans','Hiragino Kaku Gothic ProN','Yu Gothic UI','Meiryo',sans-serif">
+  <defs><marker id="arr-teal" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#37a3a3"/></marker><marker id="arr-gray" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#6b6b6b"/></marker></defs>
+  <rect x="0" y="80" width="1200" height="400" fill="#ffffff"/>
+  <!-- OpenShift on OCI -->
+  <path d="M40,100 H470 V428 Q470,450 448,450 H62 Q40,450 40,428 Z" fill="#ffffff" stroke="#c8c8c8" stroke-width="2"/>
+  <rect x="40" y="100" width="430" height="46" fill="#b3b3b3"/>
+  <text x="255" y="130.5" text-anchor="middle" font-size="21" fill="#ffffff">OpenShift on OCI</text>
+  <rect x="70" y="170" width="370" height="76" rx="8" fill="#37a3a3" stroke="#37a3a3" stroke-width="2"/>
+  <text x="255" y="198" text-anchor="middle" font-size="20" fill="#ffffff" font-weight="bold">ESO (Pod)</text>
+  <text x="255" y="222" text-anchor="middle" font-size="16" fill="#ffffff">SecretStore: serviceAccountRef を指定</text>
+  <rect x="70" y="352" width="370" height="76" rx="8" fill="#e7f4f4" stroke="#37a3a3" stroke-width="2"/>
+  <text x="255" y="380" text-anchor="middle" font-size="20" fill="#1f7a7a" font-weight="bold">ServiceAccount</text>
+  <text x="255" y="404" text-anchor="middle" font-size="16" fill="#555555">アプリの Namespace ごと (JWT を発行)</text>
+  <!-- OCI -->
+  <path d="M700,100 H1160 V428 Q1160,450 1138,450 H722 Q700,450 700,428 Z" fill="#f2f2f2"/>
+  <rect x="700" y="100" width="460" height="46" fill="#b3b3b3"/>
+  <text x="930" y="130.5" text-anchor="middle" font-size="21" fill="#ffffff">OCI</text>
+  <rect x="725" y="160" width="410" height="82" rx="8" fill="#e7f4f4" stroke="#37a3a3" stroke-width="2"/>
+  <text x="930" y="185" text-anchor="middle" font-size="20" fill="#1f7a7a" font-weight="bold">アイデンティティ・ドメイン</text>
+  <text x="930" y="208" text-anchor="middle" font-size="15" fill="#555555">信頼設定 (発行者・JWKS) で JWT を検証</text>
+  <text x="930" y="228" text-anchor="middle" font-size="15" fill="#555555">OAuth クライアントでトークン交換を許可</text>
+  <rect x="725" y="276" width="410" height="66" rx="8" fill="#ffffff" stroke="#37a3a3" stroke-width="3"/>
+  <text x="930" y="303" text-anchor="middle" font-size="20" fill="#1f7a7a" font-weight="bold">サービスユーザー ＋ ポリシー</text>
+  <text x="930" y="328" text-anchor="middle" font-size="15" fill="#555555">SA に対応するユーザーに読み取りを許可</text>
+  <rect x="725" y="372" width="410" height="64" rx="8" fill="#e7f4f4" stroke="#37a3a3" stroke-width="3"/>
+  <text x="930" y="400" text-anchor="middle" font-size="20" fill="#1f7a7a" font-weight="bold">OCI Vault</text>
+  <text x="930" y="424" text-anchor="middle" font-size="15" fill="#555555">シークレットの保管</text>
+  <!-- ① ESO -> SA -->
+  <path d="M255,249 L255,350" fill="none" stroke="#37a3a3" stroke-width="2.5" marker-end="url(#arr-teal)"/>
+  <circle cx="255" cy="299" r="14" fill="#37a3a3"/>
+  <text x="255" y="305" text-anchor="middle" font-size="17" fill="#ffffff" font-weight="bold">①</text>
+  <text x="277" y="304" text-anchor="start" font-size="15" fill="#555555">SA の JWT を取得</text>
+  <!-- ② ESO -> domain -->
+  <path d="M442,200 L723,200" fill="none" stroke="#37a3a3" stroke-width="2.5" marker-end="url(#arr-teal)"/>
+  <circle cx="582" cy="200" r="14" fill="#37a3a3"/>
+  <text x="582" y="206" text-anchor="middle" font-size="17" fill="#ffffff" font-weight="bold">②</text>
+  <text x="582" y="176" text-anchor="middle" font-size="15" fill="#555555">JWT を提示</text>
+  <text x="582" y="232" text-anchor="middle" font-size="15" fill="#555555">→ OCI の短期トークン</text>
+  <!-- ③ ESO -> Vault -->
+  <path d="M442,236 H640 V404 H723" fill="none" stroke="#37a3a3" stroke-width="3" marker-end="url(#arr-teal)"/>
+  <circle cx="640" cy="330" r="14" fill="#37a3a3"/>
+  <text x="640" y="336" text-anchor="middle" font-size="17" fill="#ffffff" font-weight="bold">③</text>
+  <text x="528" y="396" text-anchor="start" font-size="15" fill="#555555">トークンで取得</text>
+  <!-- domain -> SU -> Vault -->
+  <path d="M930,244 L930,274" fill="none" stroke="#6b6b6b" stroke-width="2" stroke-dasharray="6 5" marker-end="url(#arr-gray)"/>
+  <text x="942" y="264" text-anchor="start" font-size="14" fill="#555555">SA をユーザーに対応付け</text>
+  <path d="M930,344 L930,370" fill="none" stroke="#6b6b6b" stroke-width="2" stroke-dasharray="6 5" marker-end="url(#arr-gray)"/>
+  <text x="942" y="362" text-anchor="start" font-size="14" fill="#555555">read secret-bundles を許可</text>
+</svg>

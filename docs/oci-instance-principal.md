@@ -56,7 +56,7 @@ spec:
     oracle:
       region: ap-tokyo-1
       vault: '<vault_ocid>'
-      principalType: InstancePrincipal   # フィールド名と値は検証時に確認(△)
+      principalType: InstancePrincipal   # ESO 公式に記載 (✔)。未指定の場合の既定値も InstancePrincipal
 ```
 
 ExternalSecret は User Principal の場合と同じものを使える。
@@ -121,9 +121,10 @@ Instance Principal の信頼の単位は**インスタンス(ノード)**で、P
 | 8 | **更新追従:** OCI 側でシークレットを更新し、`refreshInterval` 後の反映を確認 | OCI / OCP |
 
 ## 7. 未確認事項
-1. ESO の OCI プロバイダーの `principalType` のフィールド名と値(`InstancePrincipal`)
-2. OpenShift の Pod から IMDS に到達できるか。到達を制限する方法と影響
-3. ポリシーの `where` 句の変数(`target.secret.name` 等)と、SecretStore の検証に必要な追加権限
-4. Red Hat の ESO Operator が、OCI の Instance Principal をサポートするか(OCI Vault 自体が README で対象外のため、サポート対象外の前提)
-5. ESO 専用ノードを、OpenShift on OCI の MachineSet でどう作るか(タグを OCI インスタンスに付ける方法を含む)
-6. Vault と IAM のエンドポイントへ Service Gateway 経由で到達できるか
+1. OpenShift の Pod から IMDS に到達できるか。到達を制限する方法と影響
+2. ポリシーの `where` 句の変数(`target.secret.name` 等)と、SecretStore の検証に必要な追加権限。ESO 公式には、Instance Principal に必要なポリシーの記載がない
+3. Red Hat の ESO Operator が、OCI の Instance Principal をサポートするか(OCI Vault 自体が README で対象外のため、サポート対象外の前提)
+4. ESO 専用ノードを、OpenShift on OCI の MachineSet でどう作るか(タグを OCI インスタンスに付ける方法を含む)
+5. Vault と IAM のエンドポイントへ Service Gateway 経由で到達できるか
+
+(`principalType: InstancePrincipal` は、ESO 公式で確認済み。未指定の場合の既定値でもある。意図せず Instance Principal で動く可能性があるため、SecretStore には `principalType` を必ず明示する。)
