@@ -152,6 +152,21 @@ OpenShift 上の全リソースの一覧は 5.4。
 | 検証結果 | 同期 ✔ ([eso-rosa-verification.md](docs/eso-rosa-verification.md)) |
 
 ### 5.2 OCI 版 (保管庫: OCI Vault / OpenShift on OCI)
+
+ESO が OCI Vault から取得するときの認証方式は 3 つある。本書では OpenShift が OCI 内にある構成を前提とする。
+
+| 観点 | User Principal (API キー) | Instance Principal | Workload Identity |
+|---|---|---|---|
+| 認証の主体 | OCI ユーザー | ノード (OCI インスタンス) | ServiceAccount |
+| 長期の鍵 | あり (秘密鍵を OpenShift の Secret に置く) | なし | なし |
+| 鍵のローテーション | 手動 | 不要 | 不要 |
+| 権限の粒度 | ユーザー単位 (ESO 専用ユーザーに絞る) | ノード単位 (ESO 専用ノードで緩和) | ServiceAccount 単位 |
+| OCI 側の設定 | ユーザー、API キー、グループ、ポリシー | 動的グループ、ポリシー | 5.2.1 を参照 |
+| OpenShift on OCI での状況 | **検証済み** | 未検証 | 確認中 (ESO の設定が OKE 前提) |
+| 詳細 | 本節、5.2.3 | 5.2.2 | 5.2.1 |
+
+以下は、検証で使用した User Principal (API キー) の構成。
+
 ![OCI 版 (検証で使用): OCI ユーザーの API キーを OpenShift の Secret に登録し、ESO がその API キーで OCI Vault から取得する](docs/images/oci-apikey-auth.svg)
 
 図の ① OCI のユーザー設定で API キーを作成して秘密鍵を作業端末にダウンロードし、② OpenShift に Secret として作成する。③ ESO はその API キーで署名して OCI Vault から値を取得する。
@@ -161,7 +176,7 @@ OpenShift 上の全リソースの一覧は 5.4。
 | 認証 | User Principal (API キー)。秘密鍵を OpenShift の Secret として持ち、SecretStore から参照する (検証用) |
 | OCI 側の準備 | Vault と Master Encryption Key、シークレット、ユーザー/グループ/IAM ポリシー |
 | OpenShift 側の準備 | API キーを入れる Secret の作成。ROSA で必要だった外向き通信の NetworkPolicy は、OCI の検証では追加しなくても接続できた (ESO が外に出られない場合は ROSA と同じ対処をする) |
-| 注意点 | API キーの保管とローテーションが必要 (管理案は 5.2.2)。Workload Identity による認証も確認中 (5.2.1) |
+| 注意点 | API キーの保管とローテーションが必要 (管理案は 5.2.3)。鍵を持たない方式として、Workload Identity (5.2.1) と Instance Principal (5.2.2) がある |
 | 検証結果 | 同期 ✔、更新追従 ✔ (`refreshInterval` 1 分後に反映) ([eso-oci-vault-verification.md](docs/eso-oci-vault-verification.md)) |
 
 #### 5.2.1 Workload Identity による認証 (確認中)
@@ -169,7 +184,18 @@ OpenShift の ServiceAccount (SA) のトークンを OCI の短期トークン�
 
 ![OCI 版: Workload Identity で認証する](docs/images/oci-workload-identity.svg)
 
-#### 5.2.2 API キー方式で運用する場合の管理案
+#### 5.2.2 Instance Principal による認証 (未検証)
+ESO が動くノード (OCI インスタンス) の ID で認証する方式。ノードのメタデータから ID 証明書を取得し、OCI IAM で短期トークンに交換して OCI Vault から取得する。**秘密鍵を OpenShift の Secret として持たず**、SecretStore には `principalType` だけを指定する。OCI 側は、動的グループとポリシーで対象ノードの読み取りを許可する。
+
+![OCI 版: Instance Principal で認証する](docs/images/instance-principal-auth.svg)
+
+弱点は、信頼の単位がノードであること。同じノード上の他の Pod も ID 情報を取得できる可能性があるため、ESO 専用ノードに限定して動的グループの対象を絞る、IMDS への到達を制限する、などの対策が前提になる。
+
+![OCI 版: Instance Principal の粒度と対策](docs/images/instance-principal-granularity.svg)
+
+処理の流れ、設定例、他方式との比較、検証の手順は [oci-instance-principal.md](docs/oci-instance-principal.md) を参照。
+
+#### 5.2.3 API キー方式で運用する場合の管理案
 
 ![API キーの管理案: 専用ユーザーで作成し、OpenShift の Secret にだけ置いて、止めずにローテーションする](docs/images/apikey-lifecycle.svg)
 
@@ -178,16 +204,16 @@ OpenShift の ServiceAccount (SA) のトークンを OCI の短期トークン�
 - IAM ポリシーに通信元の条件 (ネットワーク・ソース) を付け、クラスタの出口 IP からしか使えないようにする。
 - フィンガープリントは公開鍵の識別子で、秘密情報ではない。
 
-#### 5.2.3 推奨ロードマップ (現時点の考え)
+#### 5.2.4 推奨ロードマップ (現時点の考え)
 
 OCI の認証方式についての、現時点での考え方は次のとおり。**前提として、まず Workload Identity の検証を行い、その結果を報告・ご相談した上で、本番の認証方式を決定する。** 以下の段階は、その決定と、その後の進め方の案である。段階 1 の API キー方式は、検証済みの選択肢として示すものであり、採用を先に確定させるものではない。検証の結果、鍵を持たない方式が使えることが確認できれば、そちらへ寄せていく。
 
 | 段階 | 内容 | 状況・条件 |
 |---|---|---|
-| 段階 1: API キー方式で開始 | 検証済みの API キー方式で運用を始める。ただし 5.2.2 の管理案 (ESO 専用ユーザー、環境ごとの分離、Secret は ClusterSecretStore から参照してアプリの Namespace に置かない、通信元の条件) を前提条件とする | 実施可能 (検証済み) |
+| 段階 1: API キー方式で開始 | 検証済みの API キー方式で運用を始める。ただし 5.2.3 の管理案 (ESO 専用ユーザー、環境ごとの分離、Secret は ClusterSecretStore から参照してアプリの Namespace に置かない、通信元の条件) を前提条件とする | 実施可能 (検証済み) |
 | 段階 2: Workload Identity の確認 | OpenShift 上の ESO で Workload Identity が使えるかを確認する。あわせて、クラスタの見分け方 (発行者の分け方)、署名鍵の変更への追従、トークン交換用資格情報の保管を確認する | 確認中 (5.2.1) |
 | 段階 3: Workload Identity へ移行 | 段階 2 の確認が取れた時点で、移行の条件と時期を決める。移行は主に SecretStore 側の認証方法の差し替えであり、アプリ側の ExternalSecret とアプリ自体は原則変更不要とする | 段階 2 の結果による |
-| (代替) | Workload Identity が利用できない場合は、API キー方式を正式な運用として確定させる。Instance Principal (ノードの ID で認証する方式) は、権限がノード単位になるため、第一候補にはしない | 段階 2 の結果による |
+| (代替) | Workload Identity が利用できない場合は、API キー方式を正式な運用として確定させる。Instance Principal (ノードの ID で認証する方式、5.2.2) は、権限がノード単位になるため、第一候補にはしない。ESO 専用ノードへの限定で緩和できるかは未検証 | 段階 2 の結果による |
 
 なお ROSA (AWS) については、クラスタに鍵を置かない STS 方式で検証済みであり、このロードマップは不要である。
 
