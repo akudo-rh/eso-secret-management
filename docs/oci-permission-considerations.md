@@ -13,6 +13,8 @@ OCI 上の OpenShift（ESO）から OCI Vault を利用する場合、選択す�
 
 ### 3認証方式の比較評価（Secret管理・権限分離観点）
 
+**_※要追記：DR発動時の運用面_**
+
 | 評価観点 | ① IAM API Key 認証<br>（User Principal） | ② Instance Principal 認証<br>（Dynamic Group） | ③ Workload Identity 連携<br>（Token Exchange / UPST） |
 | :--- | :---: | :---: | :---: |
 | **OpenShift上の長期Secret管理** | **× 必須**<br>（API秘密鍵＋フィンガープリントを各Namespace等で管理） | **◎ 完全ゼロ**<br>（K8s Secret管理は一切不要。OCI側メタデータのみで認証） | **△ 必須（性質が異なる）**<br>（API鍵は不要だが、**OAuthクライアントシークレット**の管理が必要） |
