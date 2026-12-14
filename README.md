@@ -186,7 +186,7 @@ OpenShift の ServiceAccount (SA) のトークンを OCI の短期トークン�
 
 処理の流れ、OCI 側の設定 (信頼設定・サービスユーザー・ポリシー)、SA ごとの分離、ESO で使えるかの論点、検証の手順は [oci-workload-identity.md](docs/oci-workload-identity.md) を参照。
 
-#### 5.2.2 Instance Principal による認証 (未検証)
+#### 5.2.2 Instance Principal による認証 (検証済み・OpenShift で制約あり)
 ESO が動くノード (OCI インスタンス) の ID で認証する方式。ノードのメタデータから ID 証明書を取得し、OCI IAM で短期トークンに交換して OCI Vault から取得する。**秘密鍵を OpenShift の Secret として持たず**、SecretStore には `principalType` だけを指定する。OCI 側は、動的グループとポリシーで対象ノードの読み取りを許可する。
 
 ![OCI 版: Instance Principal で認証する](docs/images/instance-principal-auth.svg)
@@ -195,7 +195,9 @@ ESO が動くノード (OCI インスタンス) の ID で認証する方式。�
 
 ![OCI 版: Instance Principal の粒度と対策](docs/images/instance-principal-granularity.svg)
 
-処理の流れ、設定例、他方式との比較、検証の手順は [oci-instance-principal.md](docs/oci-instance-principal.md) を参照。
+**検証結果 (2026-12-14):** OpenShift では通常の Pod から IMDS への通信が遮断されるため、ESO のコントローラを hostNetwork で動かす必要がある。hostNetwork にすれば同期できたが、Red Hat 版 ESO の Operator は hostNetwork を設定できない (手で変更しても元に戻す)。そのため、Red Hat 版 ESO ではそのままでは運用できない。
+
+処理の流れ、設定例、他方式との比較、検証の手順と結果は [oci-instance-principal.md](docs/oci-instance-principal.md) を参照。
 
 #### 5.2.3 API キー方式で運用する場合の管理案
 
@@ -343,7 +345,7 @@ Allow <誰が> to <何をする> <何に> in compartment <どこで> where <条�
 - [eso-rosa-verification.md](docs/eso-rosa-verification.md) — ROSA 版の手順
 - [eso-oci-vault-verification.md](docs/eso-oci-vault-verification.md) — OCI 版の手順と検証結果
 - [oci-workload-identity.md](docs/oci-workload-identity.md) — OCI Vault の認証方式: Workload Identity の処理方式と比較（未検証）
-- [oci-instance-principal.md](docs/oci-instance-principal.md) — OCI Vault の認証方式: Instance Principal の処理方式と比較（未検証）
+- [oci-instance-principal.md](docs/oci-instance-principal.md) — OCI Vault の認証方式: Instance Principal の処理方式と比較、OpenShift での制約と検証結果
 - [External Secrets Operator for Red Hat OpenShift (OCP 4.20)](https://docs.redhat.com/en/documentation/openshift_container_platform/4.20/html/security_and_compliance/external-secrets-operator-for-red-hat-openshift) — Red Hat 公式。動作確認済みの保管庫の一覧
 - [ExternalSecret API (external-secrets.io)](https://external-secrets.io/latest/api/externalsecret/) — `refreshInterval` と `refreshPolicy` の仕様
 - [Oracle Vault provider (external-secrets.io)](https://external-secrets.io/latest/provider/oracle-vault/) — OCI の認証方式 (User / Instance Principal / Workload Identity)
