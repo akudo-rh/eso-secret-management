@@ -266,7 +266,8 @@ echo "$TOKEN" | cut -d. -f2 | tr '_-' '/+' | base64 -d 2>/dev/null; echo
 | # | 手順 | 状態 | 結果 |
 |---|---|---|---|
 | 0 | ESO の実装確認(机上) | **完了** | ✘ **OKE 専用の経路**。2.4 の **b(そのままでは動かない)が確定**。c(環境変数での回避)もソース上は不可(8.2) |
-| 1〜2 | issuer / JWKS / JWT の確認 | 未実施 | クラスタへのアクセス待ち。コマンドは 8.3 |
+| 1 | issuer / JWKS の確認 | **完了** | issuer は既定の `https://kubernetes.default.svc`。JWKS の URL は API サーバー(6443)。署名鍵は 3 つ(8.3) |
+| 2 | テスト用 SA の JWT の確認 | 未実施 | SA の作成(クラスタの変更)の承認待ち |
 | 3〜5 | OCI 側の構成 | 未実施 | OCI 側の変更のため、実施前に承認を取る。手順は 8.4 |
 | 6〜7 | curl でのトークン交換 → UPST で Vault 読み取り | 未実施 | 手順 3〜5 の後。コマンドは 8.5 |
 | 8〜9 | ESO で SecretStore 作成、Red Hat 版での回避確認 | 未実施 | 予想される失敗段階は 8.6 |
@@ -312,7 +313,22 @@ echo "$TOKEN" | cut -d. -f2 | tr '_-' '/+' | base64 -d 2>/dev/null; echo
   - 動作: 3072 ビットの RSA 鍵を生成し、公開鍵(DER の Base64)を `public_key` に入れて `<DomainUrl>/oauth2/v1/token` へ `grant_type=urn:ietf:params:oauth:grant-type:token-exchange` で POST する。UPST の期限が切れたら、JWT を取り直して交換し直す(`common/auth/federation_client.go`)
 - ESO 側は、既存の `TokenProvider`(SA の JWT を作る処理)を `TokenIssuer` として渡し、CRD に「ドメインの URL」と「OAuth クライアントの資格情報の Secret 参照」を追加すれば実装できる見込み(△)。上流への機能追加になるため、Red Hat 版に入るまでの時間とサポート範囲は別途確認が要る。
 
-### 8.3 手順 1〜2 で確認すること(未実施)
+### 8.3 手順 1〜2: SA の発行者・JWKS・JWT
+
+**手順 1 の結果(2026-12-14)** — `oc` で読み取りのみ。issuer は変更していない。
+
+| 項目 | 結果 | 判断 |
+|---|---|---|
+| `serviceAccountIssuer` | **空**(未設定) | 既定の発行者が使われている |
+| ディスカバリーの `issuer` | `https://kubernetes.default.svc` | 7 章の予想どおり。**OCI からは到達できない URL** で、かつ **全 OpenShift クラスタで同じ値**。信頼設定の `issuer` ではクラスタ(東京・大阪など)を見分けられない(4.1、6 章の課題が実機で確定) |
+| `jwks_uri` | `https://api.<クラスタ名>.<ドメイン>:6443/openid/v1/jwks`(API サーバー) | OCI が `publicKeyEndpoint` で取得するには、① OCI のアイデンティティ・ドメインからこの URL に到達でき、② 認証なしで読めることが要る。どちらも未確認(下記) |
+| JWKS の鍵 | 3 つ(すべて RS256)。`kid` の先頭 `LCABwxRb…`(2048 ビット)、`30hW_cTx…`(4096 ビット)、`jgPSlaLE…`(4096 ビット) | 新しい JWT がどの鍵で署名されるかは、手順 2 で JWT ヘッダーの `kid` を見て確認する。`publicCertificate` で登録する場合は、署名に使う鍵を選んで登録し、鍵が変わるたびに更新が要る |
+
+- `jwks_uri` の到達性と認証の要否は、踏み台サーバから `curl -sk -o /dev/null -w '%{http_code}\n' <jwks_uri>`(トークンなし)で確認する。`200` なら認証なしで読める。`401` / `403` なら `publicKeyEndpoint` は使えず、`publicCertificate` 方式になる(△)。インターネットからの到達性は別途確認が要る。
+- JWKS には `x5c`(証明書)が含まれず、`n` / `e`(公開鍵)だけである。`publicCertificate` に公開鍵をそのまま登録できるか、証明書の形式が要るかは、手順 5 で確認する(？)。
+
+**確認項目と手順 2 のコマンド**
+
 
 7 章のコマンドに加え、次の値を記録する。**issuer は変更しない。**
 
