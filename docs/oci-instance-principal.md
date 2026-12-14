@@ -6,6 +6,8 @@ OpenShift on OCI 上の ESO が OCI Vault からシークレットを取得す�
 - 確度の凡例: **✔** 公式情報・実績で確認 / **△** 知識・推定(要検証) / **？** 未確認
 - 本書の Instance Principal は、2026-12-14 に OpenShift on OCI で検証した。**OpenShift では通常の Pod から IMDS に到達できないため、そのままでは動作しない**。制約と検証結果は 7 章を参照
 
+> **重要:** Red Hat 版 ESO で Instance Principal を使うには、**Operator を停止して ESO の Deployment を書き換える(hostNetwork 化する)しかない**。Operator が稼働している状態(本来あるべき運用状態)では、hostNetwork は元に戻されるため Instance Principal は使えない。
+
 ## 1. 処理の流れ
 
 ![Instance Principal の処理の流れ: ESO がノードのメタデータから ID 証明書を取得し、OCI IAM で短期トークンに交換して OCI Vault からシークレットを取得する](images/instance-principal-auth.svg)
@@ -154,6 +156,13 @@ Instance Principal の信頼の単位は**インスタンス(ノード)**で、P
 | 7 | ExternalSecret を作成 | ✔ Secret が同期され、値も一致 |
 
 **結論:** Instance Principal の仕組み自体は OpenShift on OCI で動作する。ただし ESO のコントローラを hostNetwork で動かすことが前提で、**Red Hat 版 ESO ではこれを恒久的に設定する方法がない**。
+
+> **重要ポイント:** Red Hat 版 ESO では、**Operator を停止して Deployment を書き換えない限り、Instance Principal は使えない**。
+>
+> | 状態 | hostNetwork | Instance Principal | 運用 |
+> |---|---|---|---|
+> | Operator 稼働(本来の運用状態) | 設定項目がなく、手で変更しても戻される | ✘ 使えない | ◎ 更新・設定変更・NetworkPolicy を Operator が管理 |
+> | Operator 停止 + Deployment 書き換え | 維持される | ✔ 使える | ✘ 更新・設定管理が止まり、サポート外。**本番では採用不可** |
 
 ### 7.3 エラーメッセージの読み方
 ```
