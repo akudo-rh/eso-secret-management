@@ -4,7 +4,8 @@ OpenShift on OCI 上の ESO が OCI Vault からシークレットを取得す�
 
 - 前提: リクエスト元の OpenShift クラスタは OCI 内 (OCI コンピュートインスタンス上)。ROSA など OCI 外からのアクセスは対象外
 - 確度の凡例: **✔** 公式情報・実績で確認 / **△** 知識・推定 (要検証) / **？** 未確認
-- 本書の Workload Identity は**未検証**。最大の論点は、OpenShift 上の ESO がこの方式を使えるかどうか (2.4 と 7 章)
+- 本書の Workload Identity は**実機では未検証**。最大の論点は、OpenShift 上の ESO がこの方式を使えるかどうか (2.4 と 7 章)
+- **ソース確認の結果、ESO の `principalType: Workload` は OKE 専用の経路で、OpenShift ではそのままでは動かない** (8.2)
 
 ## 1. 位置づけ
 
@@ -107,6 +108,8 @@ ESO の OCI プロバイダーの `principalType: Workload` は、OKE の仕組�
 | a. そのまま動く | OKE 固有の取得経路に依存しない場合。可能性は低いと見ている (△) |
 | b. 動かない | OKE 固有の経路が無く失敗する場合。トークン交換に対応するには、ESO の機能追加 (上流への貢献など) か、外付けの仕組みが要る (△) |
 | c. 設定で回避できる | 環境変数や設定で、トークンの取得先を差し替えられる場合 (？) |
+
+**→ ソース確認で b に確定した (8.2)。** c は環境変数ではできない。
 
 b の場合、Red Hat のサポート範囲の確認も要る (OCI Vault 自体が Red Hat の動作確認の対象外であることに加えて、独自の拡張になるため)。
 
@@ -256,8 +259,160 @@ echo "$TOKEN" | cut -d. -f2 | tr '_-' '/+' | base64 -d 2>/dev/null; echo
 | ✔ | ✔ | Workload Identity を採用候補にできる。手順 9〜10 へ |
 | ✔ | ✘ | OCI 側は成立するが ESO が非対応。手順 9 で回避できなければ、ESO への機能追加、外付けの仕組み、API キー方式の継続から選ぶ |
 
-## 8. 未確認事項
-1. OpenShift 上の ESO で `principalType: Workload` が動くか。動かない場合、どの経路が OKE 固有で何が足りないか
+## 8. 検証結果(2026-12-14 時点)
+
+### 8.1 進捗
+
+| # | 手順 | 状態 | 結果 |
+|---|---|---|---|
+| 0 | ESO の実装確認(机上) | **完了** | ✘ **OKE 専用の経路**。2.4 の **b(そのままでは動かない)が確定**。c(環境変数での回避)もソース上は不可(8.2) |
+| 1 | issuer / JWKS の確認 | **完了** | issuer は既定の `https://kubernetes.default.svc`。JWKS の URL は API サーバー(6443)。署名鍵は 3 つ(8.3) |
+| 2 | テスト用 SA の JWT の確認 | 未実施 | SA の作成(クラスタの変更)の承認待ち |
+| 3〜5 | OCI 側の構成 | 未実施 | OCI 側の変更のため、実施前に承認を取る。手順は 8.4 |
+| 6〜7 | curl でのトークン交換 → UPST で Vault 読み取り | 未実施 | 手順 3〜5 の後。コマンドは 8.5 |
+| 8〜9 | ESO で SecretStore 作成、Red Hat 版での回避確認 | 未実施 | 予想される失敗段階は 8.6 |
+
+### 8.2 手順 0: ESO の `principalType: Workload` の認証経路(ソース確認)
+
+確認したソース:
+
+| 対象 | バージョン |
+|---|---|
+| ESO(上流 `external-secrets/external-secrets`) | `main` の `19f58d43`(2026-12-14)。oracle プロバイダーは `oci-go-sdk/v65 v65.129.0` を使用 |
+| OCI Go SDK(`oracle/oci-go-sdk`) | `v65.129.0` |
+
+**呼び出しの流れ** ✔(ソースで確認)
+
+| # | 処理 | ソース |
+|---|---|---|
+| ① | `principalType: Workload` のとき `getWorkloadIdentityProvider()` を呼ぶ | ESO `providers/v1/oracle/oracle.go` の `constructProvider()` |
+| ② | 環境変数 `OCI_RESOURCE_PRINCIPAL_VERSION=2.2` と `OCI_RESOURCE_PRINCIPAL_REGION=<region>` を ESO 自身が設定する | 同 `withOCIWorkloadIdentityEnv()` |
+| ③ | `serviceAccountRef` があれば、TokenRequest(audience `api` + 指定分)で SA の JWT を作る `TokenProvider` を渡す | ESO `providers/v1/oracle/serviceaccount.go` |
+| ④ | SDK の `auth.OkeWorkloadIdentityConfigurationProviderWithServiceAccountTokenProvider()` を呼ぶ。**SDK の汎用トークン交換プロバイダーは使っていない** | 同 `getWorkloadIdentityProvider()` |
+| ⑤ | SDK は接続先を `https://$KUBERNETES_SERVICE_HOST:12250/resourcePrincipalSessionTokens` に固定する(`12250` は定数 `KubernetesProxymuxServicePort`) | SDK `common/auth/resource_principal_key_provider.go` |
+| ⑥ | そこへ `{"podKey": <公開鍵 PEM>}` を POST し、`Authorization: Bearer <SA の JWT>` を付ける。TLS の検証には Pod の `ca.crt` を使う | SDK `common/auth/federation_client_oke_workload_identity.go` の `getSecurityToken()` |
+
+**判定**
+
+- 接続先は **OKE のコントロールプレーンの proxymux**(OKE 独自のエンドポイント)。アイデンティティ・ドメインの `/oauth2/v1/token`(2.1 のトークン交換)ではない。リクエスト形式も OKE 独自(`podKey`)で、OAuth クライアントの資格情報や `DomainUrl` を渡す項目もない ✔。
+- ESO の CRD(`OracleProvider`)の項目は `region` / `vault` / `compartment` / `encryptionKey` / `principalType` / `auth` / `serviceAccountRef` だけで、アイデンティティ・ドメインや OAuth クライアントを指定する項目はない ✔。
+- **結論: ESO の `principalType: Workload` は OKE 専用。OpenShift ではそのままでは動かない(2.4 の b)** ✔(ソース)。実機での失敗の確認は手順 8。
+
+**環境変数で回避できるか(2.4 の c)** — ソース上は ✘
+
+| 経路上の環境変数 | 回避に使えるか |
+|---|---|
+| `OCI_RESOURCE_PRINCIPAL_VERSION` / `OCI_RESOURCE_PRINCIPAL_REGION` | ✘ ESO が呼び出しのたびに上書きする |
+| `OCI_KUBERNETES_SERVICE_ACCOUNT_CERT_PATH` | ✘ TLS の検証に使う CA のパスを変えるだけ |
+| `KUBERNETES_SERVICE_HOST` | ✘ 接続先のホストは変えられるが、ポート `12250`・パス・`podKey` 形式は固定。しかも ESO 自身の Kubernetes API クライアント(in-cluster 設定)も同じ変数を使うため、変えると ESO が API サーバーに接続できなくなる |
+
+**ESO に機能追加する場合の材料(2.4 の b の対応策)** ✔(ソース)
+
+- 同じ SDK(v65.129.0)には、アイデンティティ・ドメインのトークン交換を行う汎用のプロバイダー `auth.TokenExchangeConfigurationProviderFromIssuer()` がある(`common/auth/workload_identity_federation.go`)。
+  - 入力: `TokenIssuer`(JWT を返す関数)と `TokenExchangeBuilder`(`DomainUrl` / `ClientId` / `ClientSecret` / `Region` / `RequestedTokenType` / `SubjectTokenType`)
+  - 動作: 3072 ビットの RSA 鍵を生成し、公開鍵(DER の Base64)を `public_key` に入れて `<DomainUrl>/oauth2/v1/token` へ `grant_type=urn:ietf:params:oauth:grant-type:token-exchange` で POST する。UPST の期限が切れたら、JWT を取り直して交換し直す(`common/auth/federation_client.go`)
+- ESO 側は、既存の `TokenProvider`(SA の JWT を作る処理)を `TokenIssuer` として渡し、CRD に「ドメインの URL」と「OAuth クライアントの資格情報の Secret 参照」を追加すれば実装できる見込み(△)。上流への機能追加になるため、Red Hat 版に入るまでの時間とサポート範囲は別途確認が要る。
+
+### 8.3 手順 1〜2: SA の発行者・JWKS・JWT
+
+**手順 1 の結果(2026-12-14)** — `oc` で読み取りのみ。issuer は変更していない。
+
+| 項目 | 結果 | 判断 |
+|---|---|---|
+| `serviceAccountIssuer` | **空**(未設定) | 既定の発行者が使われている |
+| ディスカバリーの `issuer` | `https://kubernetes.default.svc` | 7 章の予想どおり。**OCI からは到達できない URL** で、かつ **全 OpenShift クラスタで同じ値**。信頼設定の `issuer` ではクラスタ(東京・大阪など)を見分けられない(4.1、6 章の課題が実機で確定) |
+| `jwks_uri` | `https://api.<クラスタ名>.<ドメイン>:6443/openid/v1/jwks`(API サーバー) | OCI が `publicKeyEndpoint` で取得するには、① OCI のアイデンティティ・ドメインからこの URL に到達でき、② 認証なしで読めることが要る。どちらも未確認(下記) |
+| JWKS の鍵 | 3 つ(すべて RS256)。`kid` の先頭 `LCABwxRb…`(2048 ビット)、`30hW_cTx…`(4096 ビット)、`jgPSlaLE…`(4096 ビット) | 新しい JWT がどの鍵で署名されるかは、手順 2 で JWT ヘッダーの `kid` を見て確認する。`publicCertificate` で登録する場合は、署名に使う鍵を選んで登録し、鍵が変わるたびに更新が要る |
+
+- `jwks_uri` の到達性と認証の要否は、踏み台サーバから `curl -sk -o /dev/null -w '%{http_code}\n' <jwks_uri>`(トークンなし)で確認する。`200` なら認証なしで読める。`401` / `403` なら `publicKeyEndpoint` は使えず、`publicCertificate` 方式になる(△)。インターネットからの到達性は別途確認が要る。
+- JWKS には `x5c`(証明書)が含まれず、`n` / `e`(公開鍵)だけである。`publicCertificate` に公開鍵をそのまま登録できるか、証明書の形式が要るかは、手順 5 で確認する(？)。
+
+**確認項目と手順 2 のコマンド**
+
+
+7 章のコマンドに加え、次の値を記録する。**issuer は変更しない。**
+
+| 確認項目 | 確認方法 | 期待・判断 |
+|---|---|---|
+| `serviceAccountIssuer` | `oc get authentication cluster -o jsonpath='{.spec.serviceAccountIssuer}'` | 空なら既定の `https://kubernetes.default.svc` |
+| ディスカバリーの `issuer` / `jwks_uri` | `oc get --raw /.well-known/openid-configuration` | `jwks_uri` が OCI から到達できる URL か。内部 URL なら手順 5 は `publicCertificate` 方式(△) |
+| JWKS の鍵の数と `kid` | `oc get --raw /openid/v1/jwks` | 鍵が複数ある場合は、署名鍵の変更期間中。登録対象の鍵を確認する |
+| JWT の `iss` | 7 章のコマンドで発行した JWT | ディスカバリーの `issuer` と一致すること(信頼設定の `issuer` に使う) |
+| JWT の `sub` | 同上 | `system:serviceaccount:<ns>:wi-test` |
+| JWT の `aud` | 同上(`--audience` 指定なし / ありの 2 通り) | 信頼設定で `aud` を検証するかの判断材料 |
+
+```bash
+# JWT のヘッダー(kid)とペイロードを確認(jq を使用)
+for i in 1 2; do echo "$TOKEN" | cut -d. -f$i | tr '_-' '/+' | base64 -d 2>/dev/null | jq .; done
+```
+
+### 8.4 手順 3〜5 の OCI 側の構成(未実施。実施前に承認を取る)
+
+3.1 の内容で作る。作るものと、記録する値は次のとおり。
+
+| リソース | 記録する値 |
+|---|---|
+| サービスユーザー(例: `eso-wi-test`) | ユーザーの ID(信頼設定の `impersonationServiceUsers[].value` に使う) |
+| グループ + ポリシー(`read secret-bundles` のみ、対象シークレットに限定) | ポリシー文 |
+| OAuth クライアント(機密アプリケーション、Client Credentials) | クライアント ID / シークレット(**Git に入れない**) |
+| 信頼設定(Identity Propagation Trust) | 登録した `issuer` と、`publicKeyEndpoint` / `publicCertificate` のどちらを使ったか |
+
+### 8.5 手順 6〜7: ESO を使わないトークン交換(未実施)
+
+SDK のトークン交換の実装(8.2)と同じ形式で、curl から呼ぶ。
+
+```bash
+# 作業用の鍵ペア(public_key は DER の Base64、PEM のヘッダーなし)
+openssl genrsa -out wi-key.pem 3072
+PUB=$(openssl rsa -in wi-key.pem -pubout -outform DER 2>/dev/null | base64 -w0)
+
+# 手順 6: SA の JWT を UPST に交換
+DOMAIN_URL=https://idcs-<id>.identity.oraclecloud.com   # ドメインの URL
+TOKEN=$(oc -n <ns> create token wi-test --duration=1h)
+curl -sS -X POST "$DOMAIN_URL/oauth2/v1/token" \
+  -u "$CLIENT_ID:$CLIENT_SECRET" \
+  -H 'Content-Type: application/x-www-form-urlencoded' \
+  --data-urlencode 'grant_type=urn:ietf:params:oauth:grant-type:token-exchange' \
+  --data-urlencode 'requested_token_type=urn:oci:token-type:oci-upst' \
+  --data-urlencode 'subject_token_type=jwt' \
+  --data-urlencode "subject_token=$TOKEN" \
+  --data-urlencode "public_key=$PUB" | tee upst.json | jq 'del(.token)'
+jq -r .token upst.json > wi-upst.token
+
+# UPST のペイロード(sub / exp / source_authn_prin)を確認 → UPST の有効期間(8 章 6)を記録
+cut -d. -f2 wi-upst.token | tr '_-' '/+' | base64 -d 2>/dev/null | jq '{sub, iat, exp, source_authn_prin}'
+```
+
+```bash
+# 手順 7: UPST で Vault を読み取る(OCI CLI の security_token 認証)
+cat > wi-oci-config <<EOF
+[WI]
+tenancy=<tenancy_ocid>
+region=ap-tokyo-1
+key_file=$PWD/wi-key.pem
+security_token_file=$PWD/wi-upst.token
+EOF
+oci --config-file wi-oci-config --profile WI --auth security_token \
+  secrets secret-bundle get --secret-id <secret_ocid> \
+  --query 'data."secret-bundle-content".content' --raw-output | base64 -d
+```
+
+- 失敗時の切り分け: `invalid_grant` などのエラーは手順 5(信頼設定・`issuer`・鍵・`sub` の規則)、401 は OAuth クライアント、Vault の 404 / 401 はポリシーを疑う。
+- **後片付け:** `wi-key.pem` / `wi-upst.token` / `upst.json` / `wi-oci-config` は作業後に削除する。
+
+### 8.6 手順 8〜9 で予想される結果(未実施)
+
+8.2 から、次のように予想する(△)。実機で確認し、エラー文をそのまま記録する。
+
+| 段階 | 予想 |
+|---|---|
+| ① SA の JWT の作成(TokenRequest) | ESO のコントローラーに `serviceaccounts/token` の `create` 権限があれば成功する |
+| ② proxymux への POST | **ここで失敗する**。接続先は `https://<KUBERNETES_SERVICE_HOST>:12250/resourcePrincipalSessionTokens`(OpenShift の既定では `172.30.0.1`)。OpenShift の `kubernetes` Service に 12250 番ポートはないため、接続拒否かタイムアウトになる。エラー文はおおむね `failed to get security token: error Post "https://172.30.0.1:12250/resourcePrincipalSessionTokens": dial tcp 172.30.0.1:12250: ...` |
+| ③ Vault へのアクセス | 到達しない |
+| 手順 9(Red Hat 版での回避) | ✘ の見込み。`ExternalSecretsConfig` で環境変数は設定できるが、8.2 のとおり経路を差し替える変数がない。Instance Principal と違い、hostNetwork などのネットワーク設定でも解決しない(接続先が OKE にしか存在しないため) |
+
+## 9. 未確認事項
+1. ~~OpenShift 上の ESO で `principalType: Workload` が動くか~~ → ソースで OKE 専用と確認 (8.2)。実機でのエラー文の確認 (手順 8) は未実施
 2. 自己管理 Kubernetes 向けの Workload Identity の公式手順 (ブログが取得できなかったため)
 3. SA の発行者の JWKS を、OCI から取得できる形にする方法 (OpenShift の `Authentication` の設定を含む)
 4. 信頼設定のフィールド名 (`impersonationServiceUsers` と `impersonatingServiceUsers` の表記の揺れ)
