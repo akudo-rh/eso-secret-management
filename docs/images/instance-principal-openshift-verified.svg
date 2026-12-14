@@ -1,0 +1,45 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 70 1200 490" width="900" height="367" font-family="'Noto Sans JP','Noto Sans CJK JP','Hiragino Sans','Hiragino Kaku Gothic ProN','Yu Gothic UI','Meiryo',sans-serif">
+  <defs><marker id="arr-teal" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#37a3a3"/></marker><marker id="arr-gray" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#6b6b6b"/></marker><marker id="arr-red" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#d10000"/></marker></defs>
+  <rect x="0" y="70" width="1200" height="490" fill="#ffffff"/>
+  <rect x="300" y="78" width="28" height="20" rx="4" fill="#37a3a3" stroke="#37a3a3" stroke-width="2"/>
+  <text x="336" y="94" text-anchor="start" font-size="17" fill="#555555">検証で書き換えたもの</text>
+  <rect x="522" y="78" width="28" height="20" rx="4" fill="#ffffff" stroke="#8a8a8a" stroke-width="1.5" stroke-dasharray="6 4"/>
+  <text x="558" y="94" text-anchor="start" font-size="17" fill="#555555">停止中</text>
+  <rect x="625" y="78" width="28" height="20" rx="4" fill="#e7f4f4" stroke="#37a3a3" stroke-width="2"/>
+  <text x="661" y="94" text-anchor="start" font-size="17" fill="#555555">OCI の設定・生成物</text>
+  <path d="M40,116 H620 V518 Q620,540 598,540 H62 Q40,540 40,518 Z" fill="#ffffff" stroke="#c8c8c8" stroke-width="2"/>
+  <rect x="40" y="116" width="580" height="46" fill="#b3b3b3"/>
+  <text x="330.0" y="146.5" text-anchor="middle" font-size="21" fill="#ffffff">ワーカーノード (OCI コンピュート)</text>
+  <path d="M760,116 H1160 V518 Q1160,540 1138,540 H782 Q760,540 760,518 Z" fill="#f2f2f2"/>
+  <rect x="760" y="116" width="400" height="46" fill="#b3b3b3"/>
+  <text x="960.0" y="146.5" text-anchor="middle" font-size="21" fill="#ffffff">OCI</text>
+  <rect x="70" y="184" width="520" height="74" rx="8" fill="#37a3a3" stroke="#37a3a3" stroke-width="2"/>
+  <text x="330.0" y="215.0" text-anchor="middle" font-size="20" fill="#ffffff" font-weight="bold">ESO コントローラ</text>
+  <text x="330.0" y="241.0" text-anchor="middle" font-size="17" fill="#ffffff">hostNetwork: true (手で書き換え)</text>
+  <rect x="70" y="306" width="240" height="74" rx="8" fill="#ffffff" stroke="#8a8a8a" stroke-width="1.5" stroke-dasharray="6 4"/>
+  <text x="190.0" y="337.0" text-anchor="middle" font-size="20" fill="#555555">Operator</text>
+  <text x="190.0" y="363.0" text-anchor="middle" font-size="17" fill="#555555">停止中 (replicas 0)</text>
+  <rect x="350" y="306" width="240" height="74" rx="8" fill="#e7f4f4" stroke="#37a3a3" stroke-width="2"/>
+  <text x="470.0" y="337.0" text-anchor="middle" font-size="20" fill="#1f7a7a" font-weight="bold">Secret</text>
+  <text x="470.0" y="363.0" text-anchor="middle" font-size="17" fill="#555555">同期済み</text>
+  <rect x="70" y="440" width="520" height="74" rx="8" fill="#ffffff" stroke="#c8c8c8" stroke-width="1.5"/>
+  <text x="330.0" y="471.0" text-anchor="middle" font-size="20" fill="#333333">IMDS (169.254.169.254)</text>
+  <text x="330.0" y="497.0" text-anchor="middle" font-size="17" fill="#555555">ID 証明書・リージョン</text>
+  <rect x="785" y="184" width="350" height="74" rx="8" fill="#e7f4f4" stroke="#37a3a3" stroke-width="2"/>
+  <text x="960.0" y="215.0" text-anchor="middle" font-size="20" fill="#1f7a7a" font-weight="bold">OCI IAM</text>
+  <text x="960.0" y="241.0" text-anchor="middle" font-size="17" fill="#555555">動的グループ・ポリシー</text>
+  <rect x="785" y="440" width="350" height="74" rx="8" fill="#e7f4f4" stroke="#37a3a3" stroke-width="3"/>
+  <text x="960.0" y="471.0" text-anchor="middle" font-size="20" fill="#1f7a7a" font-weight="bold">OCI Vault</text>
+  <text x="960.0" y="497.0" text-anchor="middle" font-size="17" fill="#555555">read secret-bundles</text>
+  <path d="M330,260 L330,437" fill="none" stroke="#37a3a3" stroke-width="2.5" marker-end="url(#arr-teal)"/>
+  <circle cx="330" cy="400" r="14" fill="#37a3a3"/>
+  <text x="330" y="406" text-anchor="middle" font-size="17" fill="#ffffff" font-weight="bold">①</text>
+  <path d="M592,221 L782,221" fill="none" stroke="#37a3a3" stroke-width="2.5" marker-end="url(#arr-teal)"/>
+  <circle cx="690" cy="221" r="14" fill="#37a3a3"/>
+  <text x="690" y="227" text-anchor="middle" font-size="17" fill="#ffffff" font-weight="bold">②</text>
+  <path d="M592,244 L700,244 L700,477 L782,477" fill="none" stroke="#37a3a3" stroke-width="3" marker-end="url(#arr-teal)"/>
+  <circle cx="700" cy="360" r="14" fill="#37a3a3"/>
+  <text x="700" y="366" text-anchor="middle" font-size="17" fill="#ffffff" font-weight="bold">③</text>
+  <path d="M470,260 L470,303" fill="none" stroke="#6b6b6b" stroke-width="2" marker-end="url(#arr-gray)"/>
+  <text x="482" y="289" text-anchor="start" font-size="17" fill="#555555">④ 同期</text>
+</svg>

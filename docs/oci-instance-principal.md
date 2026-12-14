@@ -155,6 +155,19 @@ Instance Principal の信頼の単位は**インスタンス(ノード)**で、P
 | 6 | Operator を一時停止して hostNetwork 化 | ✔ SecretStore の `READY` が `True`。STATUS は `ValidationUnknown`(`GetVault` が 404) |
 | 7 | ExternalSecret を作成 | ✔ Secret が同期され、値も一致 |
 
+**同期に成功したときの構成(Operator 停止 + Deployment 書き換え)**
+
+![Operator を停止し、hostNetwork にした ESO コントローラが IMDS から ID 証明書を取得し、OCI IAM で認証して OCI Vault からシークレットを取得し、Secret に同期する構成](images/instance-principal-openshift-verified.svg)
+
+| # | 処理 | 説明 |
+|---|---|---|
+| ① | ID 証明書・リージョンの取得 | hostNetwork のコントローラは、ノードと同じネットワークで IMDS に到達できる。通常の Pod からは遮断される |
+| ② | 認証 | ID 証明書で OCI IAM に認証する。動的グループに一致するノードなので、短期トークンが発行される |
+| ③ | シークレットの取得 | ポリシーで許可された `read secret-bundles` の範囲で、OCI Vault から値を取得する |
+| ④ | 同期 | 取得した値を Kubernetes の Secret に書き込む |
+
+Operator は停止しているため、hostNetwork の書き換えは元に戻されない。Operator を再開すると、①が遮断されて同期は止まる。
+
 **結論:** Instance Principal の仕組み自体は OpenShift on OCI で動作する。ただし ESO のコントローラを hostNetwork で動かすことが前提で、**Red Hat 版 ESO ではこれを恒久的に設定する方法がない**。
 
 > **重要ポイント:** Red Hat 版 ESO では、**Operator を停止して Deployment を書き換えない限り、Instance Principal は使えない**。

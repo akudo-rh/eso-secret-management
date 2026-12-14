@@ -324,10 +324,32 @@ def d_permissions(out):
     s.save(out / "permission-separation.svg")
 
 
+def d_ip_openshift_verified(out):
+    """oci-instance-principal.md 7 章: Operator を停止して同期に成功したときの構成"""
+    s = SVG(70, 560)
+    s.legend(300, 92, [("pfstrong", "検証で書き換えたもの"), ("auto", "停止中"), ("pf", "OCI の設定・生成物")])
+    s.panel(40, 116, 580, 424, "ワーカーノード (OCI コンピュート)", "outline")
+    s.panel(760, 116, 400, 424, "OCI", "gray")
+    s.box(70, 184, 520, 74, ["ESO コントローラ", "hostNetwork: true (手で書き換え)"], "pfstrong")
+    s.box(70, 306, 240, 74, ["Operator", "停止中 (replicas 0)"], "auto")
+    s.box(350, 306, 240, 74, ["Secret", "同期済み"], "pf")
+    s.box(70, 440, 520, 74, ["IMDS (169.254.169.254)", "ID 証明書・リージョン"], "plain")
+    s.box(785, 184, 350, 74, ["OCI IAM", "動的グループ・ポリシー"], "pf")
+    s.box(785, 440, 350, 74, ["OCI Vault", "read secret-bundles"], "vault")
+    s.arrow([(330, 260), (330, 437)], TEAL, 2.5)
+    s.badge(330, 400, "①")
+    s.arrow([(592, 221), (782, 221)], TEAL, 2.5)
+    s.badge(690, 221, "②")
+    s.arrow([(592, 244), (700, 244), (700, 477), (782, 477)], TEAL, 3)
+    s.badge(700, 360, "③")
+    s.arrow([(470, 260), (470, 303)], "#6b6b6b", 2, label="④ 同期", lx=482, ly=289, lanchor="start")
+    s.save(out / "instance-principal-openshift-verified.svg")
+
+
 if __name__ == "__main__":
     out = Path(sys.argv[1])
     out.mkdir(parents=True, exist_ok=True)
     for f in (d_challenges, d_methods, d_eso_mechanism, d_install_steps, d_rosa, d_oci_apikey, d_apikey_lifecycle, d_oci_wi,
-              d_scope, d_permissions,):
+              d_scope, d_permissions, d_ip_openshift_verified,):
         f(out)
     print("generated")
