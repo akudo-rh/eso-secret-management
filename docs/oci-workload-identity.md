@@ -199,7 +199,7 @@ spec:
 | OCI 側の設定 | ユーザー、API キー、グループ、ポリシー | 動的グループ、ポリシー | サービスユーザー、OAuth クライアント、信頼設定、ポリシー |
 | ESO の設定 | tenancy / user / secretRef | `principalType` のみ | `principalType: Workload` + `serviceAccountRef` |
 | ESO の公式対応 | ✔ | ✔ | OKE 向けのみ ✔ (OpenShift は ？) |
-| OpenShift on OCI での状況 | **検証済み** | 未検証 | **未検証 (最大の論点は ESO の対応)** |
+| OpenShift on OCI での状況 | **検証済み** | 検証済み。ただし Red Hat 版 ESO では Operator 停止が必要 ([詳細](oci-instance-principal.md)) | **未検証 (最大の論点は ESO の対応)** |
 | 設計の重さ | 軽い | 中 (専用ノード) | **重い** (発行者・JWKS・信頼設定) |
 | 向く用途 | 検証、OCI 外からのアクセス | OCI 内、アプリ間の分離が不要な場合 | OCI 内、**アプリ間の分離が要る本番** |
 
@@ -211,21 +211,50 @@ spec:
 
 ## 7. 検証の大きな手順
 
-OCI 側の成立と、ESO の対応を**切り分ける**ため、ESO を介さない確認を先に行う。
+[Instance Principal の検証](oci-instance-principal.md)(7 章)の教訓を反映し、次の 2 点を方針にする。
 
-| # | 手順 | 操作対象 |
+- **手間のかかる OCI 側の構築の前に、ESO がこの方式に対応しているかを机上で確認する**(手順 0)。
+- **Red Hat 版 ESO の Operator で設定できるかを確認項目に入れる**(手順 9)。Instance Principal では、必要な hostNetwork を `ExternalSecretsConfig` で設定できず、Operator を止めない限り動かなかった。
+
+OCI 側の成立と ESO の対応を切り分けるため、ESO を介さない確認(手順 6〜7)を先に行う。
+
+| # | 手順 | 場所 | 判定・ポイント |
+|---|---|---|---|
+| 0 | **ESO の実装を確認(机上):** `principalType: Workload` が呼ぶ OCI SDK の認証処理が、OKE 専用の経路か、アイデンティティ・ドメインのトークン交換かをソースで確認する | GitHub | **OKE 専用なら、この時点で 2.4 の b(そのままでは動かない)が確定する**(△)。以降は「OCI 側だけで成立するか」の検証になる |
+| 1 | SA の発行者(issuer)と JWKS を確認する | OCP | 下記のコマンド。**issuer は変更しない**(クラスタ内の全 SA トークンに影響するため、変更が必要なら別途計画する) |
+| 2 | テスト用 SA の JWT を発行し、`iss` と `sub` を確認する | OCP | `sub` が `system:serviceaccount:<ns>:<sa>` になっていること |
+| 3 | サービスユーザー、グループ、ポリシーを作る | OCI | ポリシーは `read secret-bundles` だけでよい(Instance Principal の検証で、同期に必要な権限として確認済み) |
+| 4 | OAuth クライアント(機密アプリケーション)を作る | OCI | クライアント ID とシークレットを控える。Git には入れない |
+| 5 | 信頼設定(Identity Propagation Trust)を作る | OCI | JWKS を OCI から取得できない場合は `publicCertificate` で証明書を登録する。コンソールで作れなければ CLI / REST で作る(△) |
+| 6 | **ESO を使わずにトークン交換:** curl でドメインの `/oauth2/v1/token` を呼び、UPST を取得する(2.1 のパラメータ) | 作業端末 | **ここで OCI 側の成立を判定する** |
+| 7 | UPST で OCI Vault を読み取る(OCI CLI の security_token 認証など) | 作業端末 | 値が取れれば、OCI 側の構成は完成 |
+| 8 | **ESO で確認:** SecretStore を `principalType: Workload` で作る。失敗したら、エラーメッセージの接続先から失敗の段階を特定する | OCP | Instance Principal のときと同じく、エラー文の URL・IP から「どこに接続しようとしたか」を読む |
+| 9 | **Red Hat 版での回避策を確認:** 環境変数などで回避できるか(2.4 の c)。必要な変更が `ExternalSecretsConfig` で設定できるか | OCP | Red Hat 版で設定できるのは、アノテーション、ライフサイクル設定、環境変数、`nodeSelector` / `tolerations` / `affinity` など。**Deployment の直接変更は Operator に戻される** |
+| 10 | **粒度の確認:** app-a の SA で app-b のシークレットが拒否されること。**更新追従:** OCI 側でシークレットを更新し、`refreshInterval` 後の反映を確認する | OCP / OCI | 手順 8 が成功した場合のみ |
+
+**手順 1〜2 のコマンド**
+
+```bash
+# 発行者と JWKS
+oc get authentication cluster -o jsonpath='{.spec.serviceAccountIssuer}{"\n"}'
+oc get --raw /.well-known/openid-configuration
+oc get --raw /openid/v1/jwks
+
+# テスト用 SA の JWT を発行し、ペイロード(iss / sub / aud / exp)を確認
+oc -n <ns> create sa wi-test
+TOKEN=$(oc -n <ns> create token wi-test --duration=1h)
+echo "$TOKEN" | cut -d. -f2 | tr '_-' '/+' | base64 -d 2>/dev/null; echo
+```
+
+- `serviceAccountIssuer` が空の場合は、既定の発行者(`https://kubernetes.default.svc`)が使われる。この URL は OCI から取得できないため、手順 5 で `publicCertificate` を使う可能性が高い(△)。
+
+**判定の流れ**
+
+| 手順 6〜7 | 手順 8 | 結論 |
 |---|---|---|
-| 1 | クラスタの SA の発行者 (issuer) を確認する。クラスタごとに一意にする方法と、JWKS を OCI から取得できる形にする方法 (公開 URL または証明書の登録) を決める | OCP |
-| 2 | アイデンティティ・ドメインに、サービスユーザー、グループ、ポリシーを作る | OCI |
-| 3 | トークン交換用の OAuth クライアントを作る | OCI |
-| 4 | 信頼設定を作り、SA をサービスユーザーに対応付ける | OCI |
-| 5 | **ESO を使わずに確認:** テスト用 Pod から SA の JWT を取り、トークン交換して UPST を取得し、OCI SDK などで OCI Vault のシークレットを読む | OCP / OCI |
-| 6 | **ESO を使って確認:** SecretStore を `principalType: Workload` で作り、`Valid` になるか、ExternalSecret が同期できるかを確認する。失敗する場合は、どの段階 (OKE 固有の経路など) で失敗するかを記録する | OCP |
-| 7 | 6 が失敗した場合の選択肢を整理する (ESO への機能追加、外付けの仕組み、Instance Principal や API キーへの切り替え) | — |
-| 8 | **粒度の確認:** app-a の SA で app-b のシークレットが拒否されること | OCP |
-| 9 | **更新追従:** OCI 側でシークレットを更新し、`refreshInterval` 後の反映を確認する | OCI / OCP |
-
-5 が成功すれば、OCI 側の仕組みは OpenShift で成立する。6 の成否が、この方式を採れるかどうかの分かれ目になる。
+| ✘ | — | OCI 側の構成(信頼設定・発行者・JWKS)を見直す |
+| ✔ | ✔ | Workload Identity を採用候補にできる。手順 9〜10 へ |
+| ✔ | ✘ | OCI 側は成立するが ESO が非対応。手順 9 で回避できなければ、ESO への機能追加、外付けの仕組み、API キー方式の継続から選ぶ |
 
 ## 8. 未確認事項
 1. OpenShift 上の ESO で `principalType: Workload` が動くか。動かない場合、どの経路が OKE 固有で何が足りないか
