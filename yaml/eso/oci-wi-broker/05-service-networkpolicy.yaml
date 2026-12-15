@@ -1,0 +1,45 @@
+# Service with a certificate from the OpenShift service CA, the CA bundle for
+# ESO, and a NetworkPolicy that only lets the ESO controller call the broker.
+apiVersion: v1
+kind: Service
+metadata:
+  name: oci-wi-broker
+  namespace: oci-wi-broker
+  annotations:
+    service.beta.openshift.io/serving-cert-secret-name: oci-wi-broker-tls
+spec:
+  selector:
+    app: oci-wi-broker
+  ports:
+    - name: https
+      port: 443
+      targetPort: https
+---
+# The service CA injects its certificate under the key service-ca.crt.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: oci-wi-broker-ca
+  namespace: oci-wi-broker
+  annotations:
+    service.beta.openshift.io/inject-cabundle: "true"
+data: {}
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: allow-from-eso-controller
+  namespace: oci-wi-broker
+spec:
+  podSelector:
+    matchLabels:
+      app: oci-wi-broker
+  policyTypes: ["Ingress"]
+  ingress:
+    - from:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: external-secrets
+      ports:
+        - protocol: TCP
+          port: 8443

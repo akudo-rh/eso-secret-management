@@ -1,0 +1,37 @@
+# oci-wi-broker: Namespace, ServiceAccount and RBAC.
+# The broker creates tokens only for the ServiceAccount named "default" in each
+# namespace (resourceNames). Change resourceNames together with
+# SERVICE_ACCOUNT_NAME in 04-deployment.yaml if another name is used.
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: oci-wi-broker
+---
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: oci-wi-broker
+  namespace: oci-wi-broker
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: oci-wi-broker-token-creator
+rules:
+  - apiGroups: [""]
+    resources: ["serviceaccounts/token"]
+    verbs: ["create"]
+    resourceNames: ["default"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: oci-wi-broker-token-creator
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: oci-wi-broker-token-creator
+subjects:
+  - kind: ServiceAccount
+    name: oci-wi-broker
+    namespace: oci-wi-broker
