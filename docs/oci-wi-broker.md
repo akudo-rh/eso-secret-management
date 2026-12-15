@@ -71,6 +71,7 @@ ESO コントローラー ── GET /v1/secrets?namespace=app-a&name=<シーク
 | `yaml/eso/oci-wi-broker/05-service-networkpolicy.yaml` | Service(service CA の証明書)、CA の ConfigMap、NetworkPolicy |
 | `yaml/eso/oci-wi-broker/06-clustersecretstore.yaml` | 共通の ClusterSecretStore(webhook) |
 | `yaml/eso/oci-wi-broker/07-externalsecret.yaml` | アプリ側が書く ExternalSecret の例 |
+| `tools/oci-wi-broker/scripts/*.sh` | 信頼設定の `request.json` の作成、デプロイ、片付けのスクリプト。使い方は [oci-wi-broker-rebuild.md](oci-wi-broker-rebuild.md) |
 
 **ブローカーの設定(環境変数)**
 
@@ -108,6 +109,8 @@ go vet ./... && go test -race ./...
 ```
 
 ## 5. クラスタでの検証(2026-12-15 実施、すべて成功)
+
+> 作り直す・片付けるときは、この節の個別のコマンドではなく [oci-wi-broker-rebuild.md](oci-wi-broker-rebuild.md) のスクリプトを使う。
 
 クラスタと OCI を変更する手順は、実施前に承認を取った。結果は 5.1 にまとめる。
 
