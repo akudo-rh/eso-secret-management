@@ -268,9 +268,10 @@ echo "$TOKEN" | cut -d. -f2 | tr '_-' '/+' | base64 -d 2>/dev/null; echo
 | 0 | ESO の実装確認(机上) | **完了** | ✘ **OKE 専用の経路**。2.4 の **b(そのままでは動かない)が確定**。c(環境変数での回避)もソース上は不可(8.2) |
 | 1 | issuer / JWKS の確認 | **完了** | issuer は既定の `https://kubernetes.default.svc`。JWKS の URL は API サーバー(6443)で、**認証なしでは 403**。`publicKeyEndpoint` は使えず `publicCertificate` 方式になる。署名鍵は 3 つ(8.3) |
 | 2 | テスト用 SA の JWT の確認 | **完了** | `iss` は `https://kubernetes.default.svc`、`sub` は `system:serviceaccount:wi-test:wi-test`。署名鍵は `kid` `jgPSlaLE…`(4096 ビット)(8.3) |
-| 3〜5 | OCI 側の構成 | 未実施 | OCI 側の変更のため、実施前に承認を取る。手順は 8.4 |
-| 6〜7 | curl でのトークン交換 → UPST で Vault 読み取り | 未実施 | 手順 3〜5 の後。コマンドは 8.5 |
-| 8〜9 | ESO で SecretStore 作成、Red Hat 版での回避確認 | 未実施 | 予想される失敗段階は 8.6 |
+| — | 公式手順の確認 | **完了** | Oracle のブログで、自己管理 Kubernetes 向けは **RPST + `subjectType: Resource`** の方式と判明。サービスユーザーは不要(8.4) |
+| 3〜5 | OCI 側の構成 | 未実施 | OAuth クライアント・信頼設定・ポリシーを作る(8.4)。OCI 側の変更のため、実施前に承認を取る |
+| 6〜7 | curl でのトークン交換 → RPST で Vault 読み取り | 未実施 | 手順 3〜5 の後。コマンドは 8.6(RPST 用に変更して使う) |
+| 8〜9 | ESO で SecretStore 作成、Red Hat 版での回避確認 | 未実施 | 予想される失敗段階は 8.7 |
 
 ### 8.2 手順 0: ESO の `principalType: Workload` の認証経路(ソース確認)
 
@@ -371,7 +372,61 @@ TOKEN2=$(treq ',"audiences":["api"]')     # audience api
 for i in 1 2; do echo "$TOKEN" | cut -d. -f$i | tr '_-' '/+' | base64 -d 2>/dev/null | jq .; done
 ```
 
-### 8.4 手順 3〜5 の OCI 側の構成(未実施。実施前に承認を取る)
+### 8.4 公式ブログで判明した、自己管理 Kubernetes 向けの方式(2026-12-15)
+
+Oracle のブログ「OCI enables Workload Identity support for Self-Managed Kubernetes clusters」(2026-09-24、`blogs.oracle.com/cloud-infrastructure/workload-identity-for-self-managed-k8s`)に、OKE 以外の Kubernetes 向けの公式手順がある。**3.1 と 8.5 で想定していた方式(サービスユーザーに対応付けて UPST を受け取る)とは異なる**ため、以降の手順はブログの方式に合わせる。
+
+| 観点 | これまでの想定(3.1) | ブログの方式 ✔ |
+|---|---|---|
+| 交換で受け取るトークン | UPST(`urn:oci:token-type:oci-upst`) | **RPST**(`urn:oci:token-type:oci-rpst`)。`res_type=k8sworkload` を付ける |
+| 信頼設定の主体 | `subjectType: User` + サービスユーザーへの対応付け | `subjectType: Resource` + `impersonatingResource: k8sworkload`。**サービスユーザーは不要** |
+| 伝播するクレーム | なし | `claimPropagations: ["ext_iss"]`(発行者をポリシーで参照できる) |
+| SA ごとの権限の分け方 | SA ごとにサービスユーザーとグループを作る | ポリシーの `where` 句で SA を指定する(下記) |
+| 発行者の鍵 | `publicKeyEndpoint` または `publicCertificate` | `publicCertificate` に **PEM 形式の公開鍵**(`-----BEGIN PUBLIC KEY-----`)。JWKS から取る場合は JWK を PEM に変換する |
+| 信頼設定の作り方 | 未確認 | OCI CLI の `oci raw-request` で `<ドメイン URL>/admin/v1/IdentityPropagationTrusts` に POST。認証はドメイン管理者のアクセストークン(マイ・プロファイル → トークンとキー → マイ・アクセストークン) |
+| 交換を呼ぶ側の認証 | OAuth クライアント(機密アプリケーション) | 同左。または、ワーカーノードの Instance Principal(動的グループ + `Allow dynamic-group <名前> to {GET_RPST} in tenancy`) |
+| アプリ側の実装 | 未確認 | OCI SDK の `auth.TokenExchangeConfigurationProviderFromIssuer(...)`(8.2 で見つけたもの)を、`urn:oci:token-type:oci-rpst` と `RES_TYPE` を指定して使う |
+
+**信頼設定の例(ブログより)**
+
+```json
+{
+  "name": "Kubernetes workload identity trust for <cluster-name>",
+  "issuer": "<value-of-iss-from-ksat>",
+  "publicCertificate": "<pem-public-key-for-kubernetes-token-issuer>",
+  "type": "JWT",
+  "subjectType": "Resource",
+  "active": true,
+  "allowImpersonation": true,
+  "impersonatingResource": "k8sworkload",
+  "schemas": ["urn:ietf:params:scim:schemas:oracle:idcs:IdentityPropagationTrust"],
+  "oauthClients": ["<identity-domain-application-oauth-client-id>"],
+  "claimPropagations": ["ext_iss"]
+}
+```
+
+**ポリシーの例(本検証のシークレット読み取りに置き換えたもの)**
+
+```
+Allow any-user to read secret-bundles in compartment <compartment>
+where all {
+  target.secret.id = '<secret_ocid>',
+  request.principal.type = 'identityfederateddomainapp',
+  request.principal.name = 'system:serviceaccount:wi-test:wi-test',
+  request.principal.domain.id = '<identity_domain_ocid>',
+  request.principal.ext_iss = 'https://kubernetes.default.svc'
+}
+```
+
+**本検証への影響**
+
+- **サービスユーザー・グループの作成が不要**になり、OCI 側で作るものは「OAuth クライアント」「信頼設定」「ポリシー」の 3 つになる。
+- 鍵の形式(9 章の 2)は解決した。手順 2 で確認した署名鍵 `jgPSlaLE…` を PEM に変換して `publicCertificate` に入れる。
+- **クラスタの見分けの課題は残る(4.1)。** ポリシーは `request.principal.domain.id` と `request.principal.ext_iss` の組み合わせでクラスタを特定する。OpenShift の既定の発行者は全クラスタで `https://kubernetes.default.svc` のため、同じドメインに複数クラスタを登録すると見分けられない(△)。
+- **Instance Principal での交換は OpenShift では使えない見込み。** 交換を呼ぶ Pod が IMDS に到達する必要があり、Instance Principal の検証(別資料の 7 章)と同じく Pod からは遮断される(△)。OAuth クライアントの方式で進める。
+- ESO への機能追加の見通しが良くなった。ブログのアプリ側の実装は 8.2 の `TokenExchangeConfigurationProviderFromIssuer` そのもので、ESO の oracle プロバイダーにこの経路を追加すれば、公式の方式に沿った対応になる(△)。
+
+### 8.5 手順 3〜5 の OCI 側の構成(当初の想定。8.4 の方式に置き換える)
 
 3.1 の内容で作る。作るものと、記録する値は次のとおり。
 
@@ -382,7 +437,7 @@ for i in 1 2; do echo "$TOKEN" | cut -d. -f$i | tr '_-' '/+' | base64 -d 2>/dev/
 | OAuth クライアント(機密アプリケーション、Client Credentials) | クライアント ID / シークレット(**Git に入れない**) |
 | 信頼設定(Identity Propagation Trust) | 登録した `issuer` と、`publicKeyEndpoint` / `publicCertificate` のどちらを使ったか |
 
-### 8.5 手順 6〜7: ESO を使わないトークン交換(未実施)
+### 8.6 手順 6〜7: ESO を使わないトークン交換(未実施。UPST 前提の当初版。8.4 に合わせて `requested_token_type=urn:oci:token-type:oci-rpst` と `res_type=k8sworkload` に変える)
 
 SDK のトークン交換の実装(8.2)と同じ形式で、curl から呼ぶ。
 
@@ -425,7 +480,7 @@ oci --config-file wi-oci-config --profile WI --auth security_token \
 - 失敗時の切り分け: `invalid_grant` などのエラーは手順 5(信頼設定・`issuer`・鍵・`sub` の規則)、401 は OAuth クライアント、Vault の 404 / 401 はポリシーを疑う。
 - **後片付け:** `wi-key.pem` / `wi-upst.token` / `upst.json` / `wi-oci-config` は作業後に削除する。
 
-### 8.6 手順 8〜9 で予想される結果(未実施)
+### 8.7 手順 8〜9 で予想される結果(未実施)
 
 8.2 から、次のように予想する(△)。実機で確認し、エラー文をそのまま記録する。
 
@@ -438,9 +493,9 @@ oci --config-file wi-oci-config --profile WI --auth security_token \
 
 ## 9. 未確認事項
 1. ~~OpenShift 上の ESO で `principalType: Workload` が動くか~~ → ソースで OKE 専用と確認 (8.2)。実機でのエラー文の確認 (手順 8) は未実施
-2. 自己管理 Kubernetes 向けの Workload Identity の公式手順。Oracle のブログ「Workload Identity for self-managed K8s」(`blogs.oracle.com/cloud-infrastructure/workload-identity-for-self-managed-k8s`) があるが、まだ読めていない。特に、信頼設定に鍵を直接登録するときの形式 (`publicCertificate` に X.509 証明書が要るか、公開鍵の PEM でよいか) を手順 5 の前に確認する
+2. ~~自己管理 Kubernetes 向けの Workload Identity の公式手順~~ → Oracle のブログで確認(8.4)。`publicCertificate` は PEM 形式の公開鍵
 3. SA の発行者の JWKS を、OCI から取得できる形にする方法 (OpenShift の `Authentication` の設定を含む)
-4. 信頼設定のフィールド名 (`impersonationServiceUsers` と `impersonatingServiceUsers` の表記の揺れ)
+4. 信頼設定のフィールド名 (`impersonationServiceUsers` と `impersonatingServiceUsers` の表記の揺れ) → ブログの方式 (`subjectType: Resource`) では使わず、`impersonatingResource: k8sworkload` を使う (8.4)
 5. ドメインを指定したグループのポリシーの書き方と、`where` 句のワイルドカード
 6. UPST の有効期間と、更新の挙動
 7. アイデンティティ・ドメインのエンドポイントへの通信経路 (Service Gateway で到達できるか)
