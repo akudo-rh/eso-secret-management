@@ -133,7 +133,7 @@ oc -n external-secrets logs deploy/external-secrets | grep -i -m3 version
 read -rp 'OAuth client ID: ' CID; read -rsp 'OAuth client secret: ' CSEC; echo
 oc -n oci-wi-broker create secret generic oci-wi-broker-oauth --from-literal=client-id="$CID" --from-file=client-secret=<(printf %s "$CSEC")
 unset CID CSEC
-oc -n oci-wi-broker create secret generic oci-wi-broker-auth --from-file=token=<(openssl rand -hex 32)
+oc -n oci-wi-broker create secret generic oci-wi-broker-auth --from-file=token=<(openssl rand -hex 32 | tr -d '\n')  # 末尾の改行を必ず落とす(残ると ESO が Authorization ヘッダーを作れない)
 oc -n oci-wi-broker label secret oci-wi-broker-auth external-secrets.io/type=webhook
 
 # 手順 3: ビルド(リポジトリを取得した場所で)
