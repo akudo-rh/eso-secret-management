@@ -113,7 +113,7 @@ go vet ./... && go test -race ./...
 
 | # | 手順 | 変更 | 確認 |
 |---|---|---|---|
-| 0 | ESO の上流のバージョンが v0.20.0 以降か確認する(`{{ .remoteRef.namespace }}` が使えるか) | なし | 下記コマンド |
+| 0 | ESO の上流のバージョンが v0.20.0 以降か確認する(`{{ .remoteRef.namespace }}` が使えるか) | なし | **✔ 完了(2026-12-15)。** Operator 1.2.1 のオペランドは `app.kubernetes.io/version: 2.5.0`。上流の v2.5.0(2026-05-15)に、Namespace を渡す変更(上流のコミット `92c34dbe`、v0.20.0 で追加)が含まれることをソースで確認 |
 | 1 | `01-namespace-rbac.yaml` を適用 | OCP | |
 | 2 | Secret を作成(OAuth クライアントの資格情報、共有トークン) | OCP | 値は `read -s` と `openssl rand` で作り、画面・履歴に残さない |
 | 3 | `03-build.yaml` を適用し、`oc start-build --from-dir` でビルド | OCP | ビルド Pod が `registry.access.redhat.com` と `proxy.golang.org` に到達できるか |
