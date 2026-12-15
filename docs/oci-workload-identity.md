@@ -267,7 +267,7 @@ echo "$TOKEN" | cut -d. -f2 | tr '_-' '/+' | base64 -d 2>/dev/null; echo
 |---|---|---|---|
 | 0 | ESO の実装確認(机上) | **完了** | ✘ **OKE 専用の経路**。2.4 の **b(そのままでは動かない)が確定**。c(環境変数での回避)もソース上は不可(8.2) |
 | 1 | issuer / JWKS の確認 | **完了** | issuer は既定の `https://kubernetes.default.svc`。JWKS の URL は API サーバー(6443)で、**認証なしでは 403**。`publicKeyEndpoint` は使えず `publicCertificate` 方式になる。署名鍵は 3 つ(8.3) |
-| 2 | テスト用 SA の JWT の確認 | 未実施 | SA の作成(クラスタの変更)の承認待ち |
+| 2 | テスト用 SA の JWT の確認 | **完了** | `iss` は `https://kubernetes.default.svc`、`sub` は `system:serviceaccount:wi-test:wi-test`。署名鍵は `kid` `jgPSlaLE…`(4096 ビット)(8.3) |
 | 3〜5 | OCI 側の構成 | 未実施 | OCI 側の変更のため、実施前に承認を取る。手順は 8.4 |
 | 6〜7 | curl でのトークン交換 → UPST で Vault 読み取り | 未実施 | 手順 3〜5 の後。コマンドは 8.5 |
 | 8〜9 | ESO で SecretStore 作成、Red Hat 版での回避確認 | 未実施 | 予想される失敗段階は 8.6 |
@@ -328,6 +328,29 @@ echo "$TOKEN" | cut -d. -f2 | tr '_-' '/+' | base64 -d 2>/dev/null; echo
   - したがって、信頼設定の `publicKeyEndpoint` にこの URL を指定しても、OCI は鍵を取得できない。**手順 5 は `publicCertificate`(鍵を直接登録)方式で進める**。
   - 匿名での読み取りを許可する RBAC の変更や、JWKS を外部に公開する仕組みは、クラスタの設定変更になるため今回は行わない。インターネットからの到達性は、`publicCertificate` 方式では不要になるため確認しない。
 - JWKS には `x5c`(証明書)が含まれず、`n` / `e`(公開鍵)だけである。`publicCertificate` に公開鍵をそのまま登録できるか、証明書の形式が要るかは、手順 5 で確認する(？)。
+
+**手順 2 の結果(2026-12-15)** — 承認を得て、プロジェクト `wi-test` と SA `wi-test` を作成した。JWT は TokenRequest で 1 時間の有効期間で発行し、トークン本体は記録していない。
+
+| 項目 | audience 指定なし | audience `api`(ESO と同じ) | 判断 |
+|---|---|---|---|
+| ヘッダーの `alg` / `kid` | `RS256` / `jgPSlaLEi9QPyVAq65rT3mmJ6W7VYahNYUDnrdYRCQ0` | 同左 | JWKS の 3 つの鍵のうち、4096 ビットの `jgPSlaLE…` で署名されている。**手順 5 で登録する鍵はこれ** |
+| `iss` | `https://kubernetes.default.svc` | 同左 | ディスカバリーの `issuer` と一致 ✔。信頼設定の `issuer` にこの値を使う |
+| `sub` | `system:serviceaccount:wi-test:wi-test` | 同左 | 想定どおり ✔。信頼設定の規則(`sub eq ...`)に使う |
+| `aud` | `["https://kubernetes.default.svc"]` | `["api"]` | 指定なしでは発行者の URL になる。信頼設定で `aud` を検証する場合は、どちらで交換するかを揃える |
+| 有効期間(`exp` − `iat`) | 3600 秒 | 同左 | 指定どおり |
+| `kubernetes.io` | Namespace `wi-test`、SA `wi-test` と UID | 同左 | Pod に紐づかない JWT(Pod の情報なし) |
+
+- **踏み台サーバの `oc` が古い:** クライアントは 4.8.11、サーバーは 4.22.6(Kubernetes v1.35.5)。`oc create token` は 4.11 以降のコマンドのため使えず、`oc create --raw` で TokenRequest の API を直接呼んで発行した(下記)。クライアントとサーバーの版の差が大きく、サポートされる組み合わせから外れているため、**踏み台サーバの `oc` の更新を推奨**する。
+- 残りの 2 つの鍵 `LCABwxRb…`(2048 ビット)と `30hW_cTx…`(4096 ビット)は、今回の JWT の署名には使われていない。過去の鍵か、署名鍵の切り替えに備えた鍵と考えられる(△)。`publicCertificate` 方式では、署名鍵が切り替わったら信頼設定を更新する必要がある(4.1)。
+
+```bash
+# 古い oc(4.10 以前)での JWT の発行: TokenRequest を直接呼ぶ
+treq(){ echo "{\"apiVersion\":\"authentication.k8s.io/v1\",\"kind\":\"TokenRequest\",\"spec\":{\"expirationSeconds\":3600$1}}" \
+  | oc create --raw /api/v1/namespaces/wi-test/serviceaccounts/wi-test/token -f - \
+  | sed -n 's/.*"token":"\([^"]*\)".*/\1/p'; }
+TOKEN=$(treq "")                          # audience 指定なし
+TOKEN2=$(treq ',"audiences":["api"]')     # audience api
+```
 
 **確認項目と手順 2 のコマンド**
 
@@ -415,7 +438,7 @@ oci --config-file wi-oci-config --profile WI --auth security_token \
 
 ## 9. 未確認事項
 1. ~~OpenShift 上の ESO で `principalType: Workload` が動くか~~ → ソースで OKE 専用と確認 (8.2)。実機でのエラー文の確認 (手順 8) は未実施
-2. 自己管理 Kubernetes 向けの Workload Identity の公式手順 (ブログが取得できなかったため)
+2. 自己管理 Kubernetes 向けの Workload Identity の公式手順。Oracle のブログ「Workload Identity for self-managed K8s」(`blogs.oracle.com/cloud-infrastructure/workload-identity-for-self-managed-k8s`) があるが、まだ読めていない。特に、信頼設定に鍵を直接登録するときの形式 (`publicCertificate` に X.509 証明書が要るか、公開鍵の PEM でよいか) を手順 5 の前に確認する
 3. SA の発行者の JWKS を、OCI から取得できる形にする方法 (OpenShift の `Authentication` の設定を含む)
 4. 信頼設定のフィールド名 (`impersonationServiceUsers` と `impersonatingServiceUsers` の表記の揺れ)
 5. ドメインを指定したグループのポリシーの書き方と、`where` 句のワイルドカード
