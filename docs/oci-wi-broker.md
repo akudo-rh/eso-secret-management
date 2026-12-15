@@ -53,7 +53,7 @@ ESO コントローラー ── GET /v1/secrets?namespace=app-a&name=<シーク
 
 **残るリスク・制約**
 
-- Red Hat 版 ESO で Webhook プロバイダーがサポート対象かは**未確認**(？)。Red Hat のドキュメント、またはサポートに確認する。
+- Red Hat のサポート: OCI Vault 自体が Red Hat の動作確認の対象外のため、Webhook プロバイダーを使うかどうかに関わらず、この構成は Red Hat のサポート対象にならない前提とする。ブローカーは自前で保守する。
 - ブローカーのコード、イメージ、脆弱性対応は自社で保守する。
 - 同じアイデンティティ・ドメインに複数のクラスタを登録すると、発行者(`https://kubernetes.default.svc`)が同じため区別できない(oci-workload-identity.md 8.4)。
 

@@ -733,4 +733,4 @@ ESO の oracle プロバイダーでは使えないため、ESO の Webhook プ�
 6. ~~UPST の有効期間~~ → 8.4 の方式では RPST で、有効期間は 20 分 (8.5)。更新の挙動は ESO 側の実装次第
 7. アイデンティティ・ドメインのエンドポイントへの通信経路 (Service Gateway で到達できるか)
 8. ~~ESO のコントローラーに必要な、SA のトークン作成の権限 (RBAC)~~ → Red Hat 版 ESO の既定の権限で、他の Namespace の SA のトークンを作成できた (8.8)
-9. Red Hat のサポート範囲 (OCI Vault 自体が対象外のため、さらに独自の拡張になる場合)
+9. ~~Red Hat のサポート範囲~~ → OCI Vault 自体が対象外のため、問い合わせの前提を満たさない。自前で保守する前提とする ([oci-wi-broker.md](oci-wi-broker.md) §2)
