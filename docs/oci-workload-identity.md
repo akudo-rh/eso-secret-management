@@ -266,7 +266,7 @@ echo "$TOKEN" | cut -d. -f2 | tr '_-' '/+' | base64 -d 2>/dev/null; echo
 | # | 手順 | 状態 | 結果 |
 |---|---|---|---|
 | 0 | ESO の実装確認(机上) | **完了** | ✘ **OKE 専用の経路**。2.4 の **b(そのままでは動かない)が確定**。c(環境変数での回避)もソース上は不可(8.2) |
-| 1 | issuer / JWKS の確認 | **完了** | issuer は既定の `https://kubernetes.default.svc`。JWKS の URL は API サーバー(6443)。署名鍵は 3 つ(8.3) |
+| 1 | issuer / JWKS の確認 | **完了** | issuer は既定の `https://kubernetes.default.svc`。JWKS の URL は API サーバー(6443)で、**認証なしでは 403**。`publicKeyEndpoint` は使えず `publicCertificate` 方式になる。署名鍵は 3 つ(8.3) |
 | 2 | テスト用 SA の JWT の確認 | 未実施 | SA の作成(クラスタの変更)の承認待ち |
 | 3〜5 | OCI 側の構成 | 未実施 | OCI 側の変更のため、実施前に承認を取る。手順は 8.4 |
 | 6〜7 | curl でのトークン交換 → UPST で Vault 読み取り | 未実施 | 手順 3〜5 の後。コマンドは 8.5 |
@@ -321,10 +321,12 @@ echo "$TOKEN" | cut -d. -f2 | tr '_-' '/+' | base64 -d 2>/dev/null; echo
 |---|---|---|
 | `serviceAccountIssuer` | **空**(未設定) | 既定の発行者が使われている |
 | ディスカバリーの `issuer` | `https://kubernetes.default.svc` | 7 章の予想どおり。**OCI からは到達できない URL** で、かつ **全 OpenShift クラスタで同じ値**。信頼設定の `issuer` ではクラスタ(東京・大阪など)を見分けられない(4.1、6 章の課題が実機で確定) |
-| `jwks_uri` | `https://api.<クラスタ名>.<ドメイン>:6443/openid/v1/jwks`(API サーバー) | OCI が `publicKeyEndpoint` で取得するには、① OCI のアイデンティティ・ドメインからこの URL に到達でき、② 認証なしで読めることが要る。どちらも未確認(下記) |
+| `jwks_uri` | `https://api.<クラスタ名>.<ドメイン>:6443/openid/v1/jwks`(API サーバー) | OCI が `publicKeyEndpoint` で取得するには、① OCI のアイデンティティ・ドメインからこの URL に到達でき、② 認証なしで読めることが要る。**② は ✘(認証なしで 403、下記)** |
 | JWKS の鍵 | 3 つ(すべて RS256)。`kid` の先頭 `LCABwxRb…`(2048 ビット)、`30hW_cTx…`(4096 ビット)、`jgPSlaLE…`(4096 ビット) | 新しい JWT がどの鍵で署名されるかは、手順 2 で JWT ヘッダーの `kid` を見て確認する。`publicCertificate` で登録する場合は、署名に使う鍵を選んで登録し、鍵が変わるたびに更新が要る |
 
-- `jwks_uri` の到達性と認証の要否は、踏み台サーバから `curl -sk -o /dev/null -w '%{http_code}\n' <jwks_uri>`(トークンなし)で確認する。`200` なら認証なしで読める。`401` / `403` なら `publicKeyEndpoint` は使えず、`publicCertificate` 方式になる(△)。インターネットからの到達性は別途確認が要る。
+- **認証なしでの JWKS の取得(2026-12-15):** 踏み台サーバから `curl -sk -o /dev/null -w '%{http_code}\n' <jwks_uri>`(トークンなし)を実行し、**`403`** が返った。OpenShift の既定では、匿名のユーザーは JWKS を読めない ✔(実機)。
+  - したがって、信頼設定の `publicKeyEndpoint` にこの URL を指定しても、OCI は鍵を取得できない。**手順 5 は `publicCertificate`(鍵を直接登録)方式で進める**。
+  - 匿名での読み取りを許可する RBAC の変更や、JWKS を外部に公開する仕組みは、クラスタの設定変更になるため今回は行わない。インターネットからの到達性は、`publicCertificate` 方式では不要になるため確認しない。
 - JWKS には `x5c`(証明書)が含まれず、`n` / `e`(公開鍵)だけである。`publicCertificate` に公開鍵をそのまま登録できるか、証明書の形式が要るかは、手順 5 で確認する(？)。
 
 **確認項目と手順 2 のコマンド**
