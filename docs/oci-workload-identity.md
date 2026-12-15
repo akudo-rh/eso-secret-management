@@ -271,7 +271,8 @@ echo "$TOKEN" | cut -d. -f2 | tr '_-' '/+' | base64 -d 2>/dev/null; echo
 | — | 公式手順の確認 | **完了** | Oracle のブログで、自己管理 Kubernetes 向けは **RPST + `subjectType: Resource`** の方式と判明。サービスユーザーは不要(8.4) |
 | 3〜5 | OCI 側の構成 | **完了** | 承認を得て、OAuth クライアント・信頼設定・ポリシーを作成(8.5) |
 | 6〜7 | curl でのトークン交換 → RPST で Vault 読み取り | **完了** | ✔ **OCI 側の仕組みは OpenShift で成立**。RPST(有効期間 20 分)でシークレットを読み取れ、値も一致(8.5) |
-| 8〜9 | ESO で SecretStore 作成、Red Hat 版での回避確認 | 未実施 | 予想される失敗段階は 8.8 |
+| 8 | ESO で SecretStore 作成 | **完了** | ✘ 予想どおり `https://172.30.0.1:12250/resourcePrincipalSessionTokens`(OKE の proxymux)への POST がタイムアウト。SA の JWT の作成までは成功(8.8) |
+| 9 | Red Hat 版での回避確認 | 未実施 | `ExternalSecretsConfig` で設定できる項目を確認する |
 
 ### 8.2 手順 0: ESO の `principalType: Workload` の認証経路(ソース確認)
 
@@ -602,7 +603,60 @@ oci --config-file wi-oci-config --profile WI --auth security_token \
 - 失敗時の切り分け: `invalid_grant` などのエラーは手順 5(信頼設定・`issuer`・鍵・`sub` の規則)、401 は OAuth クライアント、Vault の 404 / 401 はポリシーを疑う。
 - **後片付け:** `wi-key.pem` / `wi-upst.token` / `upst.json` / `wi-oci-config` は作業後に削除する。
 
-### 8.8 手順 8〜9 で予想される結果(未実施)
+### 8.8 手順 8: ESO で SecretStore を作成した結果(2026-12-15)
+
+**結論: ✘ 8.2 の予想どおり、OKE 専用の proxymux への接続で失敗した。** OCI 側の仕組みは成立している(8.5)ので、**失敗の原因は ESO の実装(OKE 専用の経路)だけ**と確定した。
+
+承認を得て、`wi-test` プロジェクトに次の SecretStore を作成した(CRD が提供する API は `external-secrets.io/v1` のみ)。
+
+```yaml
+apiVersion: external-secrets.io/v1
+kind: SecretStore
+metadata:
+  name: oci-wi-test
+  namespace: wi-test
+spec:
+  provider:
+    oracle:
+      region: ap-tokyo-1
+      vault: <vault_ocid>
+      principalType: Workload
+      serviceAccountRef:
+        name: wi-test
+```
+
+**結果**
+
+| 項目 | 結果 |
+|---|---|
+| `STATUS` / `READY` | `InvalidProviderConfig` / `False` |
+| Condition | `Ready=False InvalidProviderConfig: unable to create client` |
+| イベント(Warning) | `cannot setup new oracle client: can not create client, bad configuration: failed to renew security token: failed to get security token: error Post "https://172.30.0.1:12250/resourcePrincipalSessionTokens": context deadline exceeded (Client.Timeout exceeded while awaiting headers)` |
+
+**失敗の段階(8.2 の流れとの対応)**
+
+| 段階 | 結果 | 根拠 |
+|---|---|---|
+| ① SA の JWT の作成(TokenRequest) | ✔ 成功 | SDK の `getSecurityToken()` は、SA の JWT を取得してから POST する。JWT の取得に失敗すると `error getting service account token` になるが、そのエラーではなく POST で失敗しているため。**Red Hat 版 ESO のコントローラーは、他の Namespace の SA のトークンを作成する権限を持っている**(9 章の 8) |
+| ② proxymux への POST | ✘ **タイムアウト** | 接続先は `https://172.30.0.1:12250/resourcePrincipalSessionTokens`。`172.30.0.1` は OpenShift の `kubernetes` Service の ClusterIP(Pod の `KUBERNETES_SERVICE_HOST`)。この Service に 12250 番ポートはないため、応答がなくタイムアウトした |
+| ③ Vault へのアクセス | 到達しない | |
+
+**エラーメッセージの読み方**
+
+- `172.30.0.1:12250` と `/resourcePrincipalSessionTokens` は、OKE の proxymux のアドレス(8.2 の ⑤)。OpenShift では、この接続先そのものが存在しない
+- `failed to renew security token` は、SDK が RPST(OKE の Workload Identity のトークン)を取りに行って失敗したことを示す。アイデンティティ・ドメイン(`idcs-...`)には接続していない
+- Instance Principal のエラー(別資料の 7.3、`169.254.169.254` への `connection refused`)と違い、ネットワークの遮断ではない。**hostNetwork などのネットワーク設定を変えても解決しない**
+
+**参考: 同じログに出ていた、過去の検証の SecretStore**
+
+ESO のログには、過去の検証で作った次の SecretStore のエラーも出ていた。今回の検証とは関係ないが、エラーを出し続けているので、不要なら削除する。
+
+| Namespace / 名前 | エラー | 推定 |
+|---|---|---|
+| `eso-test` / `oci-vault-store` | IMDS(`169.254.169.254`)への `connection refused` | Instance Principal の検証の残り(Operator を再開したため IMDS に届かない) |
+| `eso-test2` / `oci-secret-store` | `could not fetch SecretAccessKey secret: cannot find secret data for key: "privateKey"` | API キー方式の検証の残り。参照先の Secret に `privateKey` のキーがない(Secret の削除または変更) |
+
+### 8.9 手順 8〜9 で予想していた結果(実施前の予想。手順 8 の結果は 8.8)
 
 8.2 から、次のように予想する(△)。実機で確認し、エラー文をそのまま記録する。
 
@@ -621,5 +675,5 @@ oci --config-file wi-oci-config --profile WI --auth security_token \
 5. ドメインを指定したグループのポリシーの書き方と、`where` 句のワイルドカード
 6. ~~UPST の有効期間~~ → 8.4 の方式では RPST で、有効期間は 20 分 (8.5)。更新の挙動は ESO 側の実装次第
 7. アイデンティティ・ドメインのエンドポイントへの通信経路 (Service Gateway で到達できるか)
-8. ESO のコントローラーに必要な、SA のトークン作成の権限 (RBAC)
+8. ~~ESO のコントローラーに必要な、SA のトークン作成の権限 (RBAC)~~ → Red Hat 版 ESO の既定の権限で、他の Namespace の SA のトークンを作成できた (8.8)
 9. Red Hat のサポート範囲 (OCI Vault 自体が対象外のため、さらに独自の拡張になる場合)
