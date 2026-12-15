@@ -722,7 +722,7 @@ ESO のログには、過去の検証で作った次の SecretStore のエラー
 
 ### 8.12 次の検討: ESO の Webhook プロバイダーと自作ブローカー
 
-ESO の oracle プロバイダーでは使えないため、ESO の Webhook プロバイダーから自作のブローカーを呼び、ブローカーが 8.5 のトークン交換と Vault の読み取りを行う構成を検討している。設計・コード・テストは [oci-wi-broker.md](oci-wi-broker.md) を参照。
+ESO の oracle プロバイダーでは使えないため、ESO の Webhook プロバイダーから自作のブローカーを呼び、ブローカーが 8.5 のトークン交換と Vault の読み取りを行う構成で、クラスタでの同期に成功した(2026-12-15)。設計・コード・テスト・検証結果は [oci-wi-broker.md](oci-wi-broker.md) を参照。
 
 ## 9. 未確認事項
 1. ~~OpenShift 上の ESO で `principalType: Workload` が動くか~~ → ソースで OKE 専用と確認 (8.2)。実機でのエラー文の確認 (手順 8) は未実施
