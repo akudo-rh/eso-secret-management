@@ -273,6 +273,7 @@ echo "$TOKEN" | cut -d. -f2 | tr '_-' '/+' | base64 -d 2>/dev/null; echo
 | 6〜7 | curl でのトークン交換 → RPST で Vault 読み取り | **完了** | ✔ **OCI 側の仕組みは OpenShift で成立**。RPST(有効期間 20 分)でシークレットを読み取れ、値も一致(8.5) |
 | 8 | ESO で SecretStore 作成 | **完了** | ✘ 予想どおり `https://172.30.0.1:12250/resourcePrincipalSessionTokens`(OKE の proxymux)への POST がタイムアウト。SA の JWT の作成までは成功(8.8) |
 | 9 | Red Hat 版での回避確認 | **完了** | ✘ `ExternalSecretsConfig`(Operator 1.2.1)に環境変数の項目(`overrideEnv`)はあるが、接続先を変える手段はない(8.9) |
+| 10 | 粒度の確認 | **完了** | ✔ 別の SA(`wi-test2`)は交換できるが、Vault の読み取りは 404 で拒否。SA ごとの分離は IAM ポリシーで担保できる(8.10) |
 
 ### 8.2 手順 0: ESO の `principalType: Workload` の認証経路(ソース確認)
 
@@ -696,7 +697,19 @@ ESO のログには、過去の検証で作った次の SecretStore のエラー
 - 現在の設定では、ESO のコントローラーの egress は TCP 443 だけが許可されている。手順 8 のタイムアウトには、この NetworkPolicy で 12250 番が遮断されていることも関係している可能性がある(△)。ただし、許可しても接続先が存在しないので、結果は変わらない。
 - ESO にトークン交換の経路が追加された場合、接続先のアイデンティティ・ドメイン(`idcs-<...>.identity.oraclecloud.com:443`)と OCI Vault(443)は、いまの NetworkPolicy のまま通れる見込み(△)。
 
-### 8.10 手順 8〜9 で予想していた結果(実施前の予想。結果は 8.8・8.9)
+### 8.10 粒度の確認(2026-12-15): 別の SA では Vault を読めない
+
+承認を得て、`wi-test` プロジェクトに SA `wi-test2` を作成した。ポリシー(8.5)で許可しているのは `wi-test:wi-test` だけである。この状態で、手順 6〜7 と同じ交換・読み取りを `wi-test2` で行った。
+
+| 確認 | 結果 | 意味 |
+|---|---|---|
+| `wi-test2` の JWT のトークン交換 | ✔ HTTP 200。RPST の `var_name` は `system:serviceaccount:wi-test:wi-test2`、有効期間は 1200 秒 | 信頼設定(`subjectType: Resource`)は、発行者と鍵が合えば**どの SA の交換も受け付ける**。SA を限定する条件は信頼設定にはない |
+| `wi-test2` の RPST での Vault の読み取り | ✘ **404 `NotAuthorizedOrNotFound`**(`Authorization failed or requested resource not found.`) | **SA ごとの分離は OCI の IAM ポリシーで担保できる** ✔(実機) |
+
+- 交換自体はどの SA でもできるため、**守りの要はポリシー**(`request.principal.name` などの条件)と、OAuth クライアントの資格情報の管理である。クライアント・シークレットを持たない Pod は、SA のトークンがあっても交換できない。
+- 同じ SA 名でも、別クラスタの SA は `request.principal.ext_iss` で区別する想定。ただし OpenShift の既定の発行者は全クラスタで同じ値のため、同じドメインに複数クラスタを登録する場合は区別できない(8.4)。
+
+### 8.11 手順 8〜9 で予想していた結果(実施前の予想。結果は 8.8・8.9)
 
 8.2 から、次のように予想する(△)。実機で確認し、エラー文をそのまま記録する。
 
