@@ -272,7 +272,7 @@ echo "$TOKEN" | cut -d. -f2 | tr '_-' '/+' | base64 -d 2>/dev/null; echo
 | 3〜5 | OCI 側の構成 | **完了** | 承認を得て、OAuth クライアント・信頼設定・ポリシーを作成(8.5) |
 | 6〜7 | curl でのトークン交換 → RPST で Vault 読み取り | **完了** | ✔ **OCI 側の仕組みは OpenShift で成立**。RPST(有効期間 20 分)でシークレットを読み取れ、値も一致(8.5) |
 | 8 | ESO で SecretStore 作成 | **完了** | ✘ 予想どおり `https://172.30.0.1:12250/resourcePrincipalSessionTokens`(OKE の proxymux)への POST がタイムアウト。SA の JWT の作成までは成功(8.8) |
-| 9 | Red Hat 版での回避確認 | 未実施 | `ExternalSecretsConfig` で設定できる項目を確認する |
+| 9 | Red Hat 版での回避確認 | **完了** | ✘ `ExternalSecretsConfig`(Operator 1.2.1)に環境変数の項目(`overrideEnv`)はあるが、接続先を変える手段はない(8.9) |
 
 ### 8.2 手順 0: ESO の `principalType: Workload` の認証経路(ソース確認)
 
@@ -656,7 +656,47 @@ ESO のログには、過去の検証で作った次の SecretStore のエラー
 | `eso-test` / `oci-vault-store` | IMDS(`169.254.169.254`)への `connection refused` | Instance Principal の検証の残り(Operator を再開したため IMDS に届かない) |
 | `eso-test2` / `oci-secret-store` | `could not fetch SecretAccessKey secret: cannot find secret data for key: "privateKey"` | API キー方式の検証の残り。参照先の Secret に `privateKey` のキーがない(Secret の削除または変更) |
 
-### 8.9 手順 8〜9 で予想していた結果(実施前の予想。手順 8 の結果は 8.8)
+### 8.9 手順 9: Red Hat 版 ESO の設定で回避できるか(2026-12-15)
+
+**結論: ✘ 回避できない。** `ExternalSecretsConfig` には環境変数を設定する項目(`overrideEnv`)がある。しかし、接続先(OKE の proxymux)を変える手段はない。クラスタの設定は変更せず、設定項目の一覧(CRD のスキーマ)と SDK のソースで判定した。
+
+**確認した環境**
+
+| 項目 | 値 |
+|---|---|
+| Operator | External Secrets Operator for Red Hat OpenShift **1.2.1**(`openshift-external-secrets-operator.v1.2.1`) |
+| コントローラーのイメージ | `registry.redhat.io/external-secrets-operator/external-secrets-rhel9@sha256:110e2d03…` |
+| 現在の `ExternalSecretsConfig` | `appConfig.logLevel: 1`、`controllerConfig.networkPolicies`(コントローラーの egress は **TCP 443 のみ**許可) |
+
+**`ExternalSecretsConfig`(`operator.openshift.io`)で設定できる項目と判定**
+
+| 項目 | 内容 | 接続先を変えられるか |
+|---|---|---|
+| `appConfig.proxy`(`httpProxy` / `httpsProxy` / `noProxy`) | プロキシ | ✘ OKE の proxymux 用の HTTP クライアントは、`http.Transport` に `Proxy` を指定していないため、プロキシの環境変数を使わない(SDK `common/auth/federation_client_oke_workload_identity.go` の `newOkeWorkloadIdentityHTTPClient()`) |
+| `appConfig.nodeSelector` / `tolerations` / `affinity` / `resources` | スケジューリング・リソース | ✘ 接続先と無関係 |
+| `appConfig.operatingNamespace` / `logLevel` / `webhookConfig` | 動作範囲・ログ・webhook | ✘ 同上 |
+| `controllerConfig.networkPolicies` | NetworkPolicy | ✘ 通信を許可しても、OpenShift に 12250 番の窓口は存在しない |
+| `controllerConfig.trustedCABundle` / `certProvider` | 証明書 | ✘ 接続先と無関係 |
+| `controllerConfig.labels` / `annotations` | ラベル・アノテーション | ✘ 同上 |
+| `controllerConfig.componentConfigs[].deploymentConfigs` | `revisionHistoryLimit` のみ | ✘ 同上。hostNetwork などは設定できない |
+| `controllerConfig.componentConfigs[].overrideEnv` | **コンポーネントごとの環境変数**(`value` / `valueFrom`) | ✘ 下表のとおり、接続先を変える変数がない |
+| `plugins.bitwardenSecretManagerProvider` | Bitwarden 用プラグイン | ✘ 無関係 |
+
+**`overrideEnv` で設定できても効かない理由**(8.2 の再掲)
+
+| 経路上の環境変数 | 結果 |
+|---|---|
+| `OCI_RESOURCE_PRINCIPAL_VERSION` / `OCI_RESOURCE_PRINCIPAL_REGION` | ESO が呼び出しのたびに上書きする |
+| `OCI_KUBERNETES_SERVICE_ACCOUNT_CERT_PATH` | TLS の検証に使う CA を変えるだけ |
+| `KUBERNETES_SERVICE_HOST` | ホストは変わるが、ポート `12250`・パス・`podKey` 形式は固定。さらに ESO 自身の Kubernetes API クライアントも同じ変数を使うため、変えると**全 SecretStore が止まる**。クラスタ全体に影響するため、実機では試していない |
+| `HTTPS_PROXY` など | 上表のとおり、proxymux 用のクライアントは使わない |
+
+**補足: NetworkPolicy について**
+
+- 現在の設定では、ESO のコントローラーの egress は TCP 443 だけが許可されている。手順 8 のタイムアウトには、この NetworkPolicy で 12250 番が遮断されていることも関係している可能性がある(△)。ただし、許可しても接続先が存在しないので、結果は変わらない。
+- ESO にトークン交換の経路が追加された場合、接続先のアイデンティティ・ドメイン(`idcs-<...>.identity.oraclecloud.com:443`)と OCI Vault(443)は、いまの NetworkPolicy のまま通れる見込み(△)。
+
+### 8.10 手順 8〜9 で予想していた結果(実施前の予想。結果は 8.8・8.9)
 
 8.2 から、次のように予想する(△)。実機で確認し、エラー文をそのまま記録する。
 
