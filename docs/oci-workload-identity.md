@@ -269,9 +269,9 @@ echo "$TOKEN" | cut -d. -f2 | tr '_-' '/+' | base64 -d 2>/dev/null; echo
 | 1 | issuer / JWKS の確認 | **完了** | issuer は既定の `https://kubernetes.default.svc`。JWKS の URL は API サーバー(6443)で、**認証なしでは 403**。`publicKeyEndpoint` は使えず `publicCertificate` 方式になる。署名鍵は 3 つ(8.3) |
 | 2 | テスト用 SA の JWT の確認 | **完了** | `iss` は `https://kubernetes.default.svc`、`sub` は `system:serviceaccount:wi-test:wi-test`。署名鍵は `kid` `jgPSlaLE…`(4096 ビット)(8.3) |
 | — | 公式手順の確認 | **完了** | Oracle のブログで、自己管理 Kubernetes 向けは **RPST + `subjectType: Resource`** の方式と判明。サービスユーザーは不要(8.4) |
-| 3〜5 | OCI 側の構成 | 未実施 | OAuth クライアント・信頼設定・ポリシーを作る(8.4)。OCI 側の変更のため、実施前に承認を取る |
-| 6〜7 | curl でのトークン交換 → RPST で Vault 読み取り | 未実施 | 手順 3〜5 の後。コマンドは 8.6(RPST 用に変更して使う) |
-| 8〜9 | ESO で SecretStore 作成、Red Hat 版での回避確認 | 未実施 | 予想される失敗段階は 8.7 |
+| 3〜5 | OCI 側の構成 | **完了** | 承認を得て、OAuth クライアント・信頼設定・ポリシーを作成(8.5) |
+| 6〜7 | curl でのトークン交換 → RPST で Vault 読み取り | **完了** | ✔ **OCI 側の仕組みは OpenShift で成立**。RPST(有効期間 20 分)でシークレットを読み取れ、値も一致(8.5) |
+| 8〜9 | ESO で SecretStore 作成、Red Hat 版での回避確認 | 未実施 | 予想される失敗段階は 8.8 |
 
 ### 8.2 手順 0: ESO の `principalType: Workload` の認証経路(ソース確認)
 
@@ -426,7 +426,129 @@ where all {
 - **Instance Principal での交換は OpenShift では使えない見込み。** 交換を呼ぶ Pod が IMDS に到達する必要があり、Instance Principal の検証(別資料の 7 章)と同じく Pod からは遮断される(△)。OAuth クライアントの方式で進める。
 - ESO への機能追加の見通しが良くなった。ブログのアプリ側の実装は 8.2 の `TokenExchangeConfigurationProviderFromIssuer` そのもので、ESO の oracle プロバイダーにこの経路を追加すれば、公式の方式に沿った対応になる(△)。
 
-### 8.5 手順 3〜5 の OCI 側の構成(当初の想定。8.4 の方式に置き換える)
+### 8.5 手順 3〜7 の結果(2026-12-15): OCI 側の仕組みは OpenShift で成立する
+
+**結論: ✔ OpenShift の SA の JWT を RPST に交換し、その RPST で OCI Vault のシークレットを読み取れた。** 値は OCI コンソールの値と一致した。ESO を使わずに確認したので、残る論点は ESO 側の対応(2.4 の b)だけになった。
+
+> 公開リポジトリのため、OCID・ドメイン URL・クライアント ID などは `<...>` に置き換えている。
+
+**作成したもの(OCI 側、承認済み)**
+
+| # | リソース | 名前 | 場所 | 作り方 |
+|---|---|---|---|---|
+| 3 | (不要) | — | — | 8.4 の方式ではサービスユーザー・グループは作らない |
+| 4 | OAuth クライアント(Integrated application、Confidential) | `eso-wi-test-client` | Default ドメイン | OCI コンソール |
+| 5 | 信頼設定(Identity Propagation Trust) | `openshift-wi-test` | Default ドメイン | `curl` で `<ドメイン URL>/admin/v1/IdentityPropagationTrusts` に POST(HTTP 201) |
+| 5 | ポリシー | `eso-wi-test-policy` | コンパートメント `<compartment>` | OCI コンソール |
+
+**手順 4: OAuth クライアントの設定**
+
+| 項目 | 設定 | 補足 |
+|---|---|---|
+| Client configuration | Configure this application as a client now | 「OAuth configuration」タブの「Edit OAuth configuration」から設定する |
+| Allowed grant types | **Client credentials のみ** | 一覧に「Token exchange」はない。Client credentials だけでトークン交換できた ✔ |
+| Token issuance policy(Authorized resources) | 選択しない | トークン交換には不要だった ✔ |
+| App roles | 追加しない | 同上 ✔ |
+| **Activate** | **必須** | 作成直後は Inactive。Inactive のまま交換すると HTTP 401 `invalid_client`(`The OAuth Client app is inactive or the OAuth Client facet is not enabled`)になる ✔(実機) |
+
+**手順 5: 信頼設定(`request.json`)**
+
+8.4 のブログの例に、手順 1〜2 の値を入れたもの。
+
+```json
+{
+  "name": "openshift-wi-test",
+  "issuer": "https://kubernetes.default.svc",
+  "publicCertificate": "-----BEGIN PUBLIC KEY-----\n<署名鍵 jgPSlaLE… の PEM>\n-----END PUBLIC KEY-----",
+  "type": "JWT",
+  "subjectType": "Resource",
+  "active": true,
+  "allowImpersonation": true,
+  "impersonatingResource": "k8sworkload",
+  "schemas": ["urn:ietf:params:scim:schemas:oracle:idcs:IdentityPropagationTrust"],
+  "oauthClients": ["<client_id>"],
+  "claimPropagations": ["ext_iss"]
+}
+```
+
+- `publicCertificate` には、JWKS の `kid` `jgPSlaLE…` の JWK(`n` / `e`)を PEM(`-----BEGIN PUBLIC KEY-----`、SubjectPublicKeyInfo)に変換して入れた。公開鍵のままで受け付けられ、X.509 証明書は不要だった ✔
+- 作成には、ドメイン管理者のアクセストークンを使った(マイ・プロファイル → Tokens and keys → My access tokens → **Invokes identity domain APIs**、役割 **Identity Domain Administrator**、有効期限 60 分)。ブログは `oci raw-request` で作っているが、ここでは同じ API を `curl`(`Authorization: Bearer <token>`、`Content-Type: application/scim+json`)で呼んだ。**作成後、アクセストークンはローカル PC と踏み台サーバの両方から削除した。**
+
+```bash
+curl -sS -o trust-response.json -w 'HTTP %{http_code}\n' -X POST "$DOMAIN_URL/admin/v1/IdentityPropagationTrusts" \
+  -H "Authorization: Bearer $AT" -H 'Content-Type: application/scim+json' --data-binary @request.json
+```
+
+**手順 5: ポリシー**
+
+```
+Allow any-user to read secret-bundles in compartment <compartment> where all {
+  target.secret.id = '<secret_ocid>',
+  request.principal.type = 'identityfederateddomainapp',
+  request.principal.name = 'system:serviceaccount:wi-test:wi-test',
+  request.principal.domain.id = '<identity_domain_ocid>',
+  request.principal.ext_iss = 'https://kubernetes.default.svc' }
+```
+
+**手順 6: トークン交換(踏み台サーバから curl)** — ✔ HTTP 200
+
+```bash
+openssl genrsa -out wi-key.pem 3072
+PUB=$(openssl rsa -in wi-key.pem -pubout -outform DER | base64 -w0)
+SA_JWT=<8.3 の TokenRequest で発行した JWT(audience 指定なし)>
+curl -sS -X POST "$DOMAIN_URL/oauth2/v1/token" -u "$CLIENT_ID:$CLIENT_SECRET" \
+  -H 'Content-Type: application/x-www-form-urlencoded' \
+  --data-urlencode 'grant_type=urn:ietf:params:oauth:grant-type:token-exchange' \
+  --data-urlencode 'requested_token_type=urn:oci:token-type:oci-rpst' \
+  --data-urlencode 'res_type=k8sworkload' \
+  --data-urlencode 'subject_token_type=jwt' \
+  --data-urlencode "subject_token=$SA_JWT" \
+  --data-urlencode "public_key=$PUB"
+# → {"token": "<RPST>"}
+```
+
+- クライアント・シークレットは `read -s` で入力し、チャット・ファイル・コマンド履歴のどこにも残していない。
+
+**受け取った RPST の主なクレーム**
+
+| クレーム | 値 | 意味 |
+|---|---|---|
+| `ptype` / `ttype` | `resource` / `res_sp` | リソース・プリンシパルのセッション・トークン |
+| `res_type` / `resource_sub_type` | `identityfederateddomainapp` / `k8sworkload` | ポリシーの `request.principal.type` と、信頼設定の `impersonatingResource` に対応 |
+| `var_name` | `system:serviceaccount:wi-test:wi-test` | ポリシーの `request.principal.name` |
+| `var_ext_iss` | `https://kubernetes.default.svc` | ポリシーの `request.principal.ext_iss`(`claimPropagations` の効果) |
+| `var_domain.id` | `<identity_domain_ocid>` | ポリシーの `request.principal.domain.id` |
+| `sub` / `res_id` | `ocid1.identityfederateddomainapp.oc1.ap-tokyo-1.<...>` | 交換で作られた主体 |
+| `aud` / `iss` | `oci` / `authService.oracle.com` | |
+| **有効期間**(`exp` − `iat`) | **1200 秒(20 分)** | 9 章の 6(有効期間)が判明した。ESO で使う場合は、期限前に交換し直す必要がある |
+
+**手順 7: RPST で OCI Vault を読み取り(OCI CLI 3.94.0)** — ✔ 値を取得でき、コンソールの値と一致
+
+API キーは使わず、検証専用の設定ファイルを作った(普段の `~/.oci/config` は使わない)。
+
+```ini
+# wi-oci-config
+[WI]
+tenancy=<tenancy_ocid>
+region=ap-tokyo-1
+fingerprint=<wi-key.pem の公開鍵の MD5 フィンガープリント>
+key_file=<作業フォルダ>/wi-key.pem
+security_token_file=<作業フォルダ>/wi-rpst.token
+```
+
+```bash
+oci --config-file wi-oci-config --profile WI --auth security_token \
+  secrets secret-bundle get --secret-id <secret_ocid> \
+  --query 'data."secret-bundle-content".content' --raw-output   # 値は Base64
+```
+
+**この結果から分かったこと**
+
+- 8.4 の公式方式(RPST + `subjectType: Resource`)は、OpenShift でも動く。発行者が既定の `https://kubernetes.default.svc` で JWKS が非公開でも、`publicCertificate` で鍵を登録すればよい ✔
+- OCI 内の踏み台サーバから、アイデンティティ・ドメイン(`idcs-<...>.identity.oraclecloud.com`)に到達できた(9 章の 7 の一部)。**ESO の Pod からの到達性は未確認**(Pod のネットワークの egress 制限次第)
+- ESO の oracle プロバイダーに、8.2 の `TokenExchangeConfigurationProviderFromIssuer` を使う経路(RPST、`res_type=k8sworkload`)を追加すれば、ESO で使えるはず(△)
+
+### 8.6 手順 3〜5 の OCI 側の構成(当初の想定。実際の手順は 8.5)
 
 3.1 の内容で作る。作るものと、記録する値は次のとおり。
 
@@ -437,7 +559,7 @@ where all {
 | OAuth クライアント(機密アプリケーション、Client Credentials) | クライアント ID / シークレット(**Git に入れない**) |
 | 信頼設定(Identity Propagation Trust) | 登録した `issuer` と、`publicKeyEndpoint` / `publicCertificate` のどちらを使ったか |
 
-### 8.6 手順 6〜7: ESO を使わないトークン交換(未実施。UPST 前提の当初版。8.4 に合わせて `requested_token_type=urn:oci:token-type:oci-rpst` と `res_type=k8sworkload` に変える)
+### 8.7 手順 6〜7: ESO を使わないトークン交換(UPST 前提の当初版。実際の手順は 8.5。8.4 に合わせて `requested_token_type=urn:oci:token-type:oci-rpst` と `res_type=k8sworkload` に変える)
 
 SDK のトークン交換の実装(8.2)と同じ形式で、curl から呼ぶ。
 
@@ -480,7 +602,7 @@ oci --config-file wi-oci-config --profile WI --auth security_token \
 - 失敗時の切り分け: `invalid_grant` などのエラーは手順 5(信頼設定・`issuer`・鍵・`sub` の規則)、401 は OAuth クライアント、Vault の 404 / 401 はポリシーを疑う。
 - **後片付け:** `wi-key.pem` / `wi-upst.token` / `upst.json` / `wi-oci-config` は作業後に削除する。
 
-### 8.7 手順 8〜9 で予想される結果(未実施)
+### 8.8 手順 8〜9 で予想される結果(未実施)
 
 8.2 から、次のように予想する(△)。実機で確認し、エラー文をそのまま記録する。
 
@@ -497,7 +619,7 @@ oci --config-file wi-oci-config --profile WI --auth security_token \
 3. SA の発行者の JWKS を、OCI から取得できる形にする方法 (OpenShift の `Authentication` の設定を含む)
 4. 信頼設定のフィールド名 (`impersonationServiceUsers` と `impersonatingServiceUsers` の表記の揺れ) → ブログの方式 (`subjectType: Resource`) では使わず、`impersonatingResource: k8sworkload` を使う (8.4)
 5. ドメインを指定したグループのポリシーの書き方と、`where` 句のワイルドカード
-6. UPST の有効期間と、更新の挙動
+6. ~~UPST の有効期間~~ → 8.4 の方式では RPST で、有効期間は 20 分 (8.5)。更新の挙動は ESO 側の実装次第
 7. アイデンティティ・ドメインのエンドポイントへの通信経路 (Service Gateway で到達できるか)
 8. ESO のコントローラーに必要な、SA のトークン作成の権限 (RBAC)
 9. Red Hat のサポート範囲 (OCI Vault 自体が対象外のため、さらに独自の拡張になる場合)
