@@ -720,6 +720,10 @@ ESO のログには、過去の検証で作った次の SecretStore のエラー
 | ③ Vault へのアクセス | 到達しない |
 | 手順 9(Red Hat 版での回避) | ✘ の見込み。`ExternalSecretsConfig` で環境変数は設定できるが、8.2 のとおり経路を差し替える変数がない。Instance Principal と違い、hostNetwork などのネットワーク設定でも解決しない(接続先が OKE にしか存在しないため) |
 
+### 8.12 次の検討: ESO の Webhook プロバイダーと自作ブローカー
+
+ESO の oracle プロバイダーでは使えないため、ESO の Webhook プロバイダーから自作のブローカーを呼び、ブローカーが 8.5 のトークン交換と Vault の読み取りを行う構成で、クラスタでの同期に成功した(2026-12-15)。設計・コード・テスト・検証結果は [oci-wi-broker.md](oci-wi-broker.md) を参照。
+
 ## 9. 未確認事項
 1. ~~OpenShift 上の ESO で `principalType: Workload` が動くか~~ → ソースで OKE 専用と確認 (8.2)。実機でのエラー文の確認 (手順 8) は未実施
 2. ~~自己管理 Kubernetes 向けの Workload Identity の公式手順~~ → Oracle のブログで確認(8.4)。`publicCertificate` は PEM 形式の公開鍵
@@ -729,4 +733,4 @@ ESO のログには、過去の検証で作った次の SecretStore のエラー
 6. ~~UPST の有効期間~~ → 8.4 の方式では RPST で、有効期間は 20 分 (8.5)。更新の挙動は ESO 側の実装次第
 7. アイデンティティ・ドメインのエンドポイントへの通信経路 (Service Gateway で到達できるか)
 8. ~~ESO のコントローラーに必要な、SA のトークン作成の権限 (RBAC)~~ → Red Hat 版 ESO の既定の権限で、他の Namespace の SA のトークンを作成できた (8.8)
-9. Red Hat のサポート範囲 (OCI Vault 自体が対象外のため、さらに独自の拡張になる場合)
+9. ~~Red Hat のサポート範囲~~ → OCI Vault 自体が対象外のため、問い合わせの前提を満たさない。自前で保守する前提とする ([oci-wi-broker.md](oci-wi-broker.md) §2)

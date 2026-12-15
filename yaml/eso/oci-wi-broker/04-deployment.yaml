@@ -1,0 +1,74 @@
+# oci-wi-broker Deployment. Replace <REGION>, <DOMAIN_URL> and <VAULT_OCID>.
+# The TLS certificate (oci-wi-broker-tls) is issued by the OpenShift service CA
+# through the annotation on the Service in 05-service.yaml.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: oci-wi-broker
+  namespace: oci-wi-broker
+  annotations:
+    image.openshift.io/triggers: '[{"from":{"kind":"ImageStreamTag","name":"oci-wi-broker:latest"},"fieldPath":"spec.template.spec.containers[?(@.name==\"broker\")].image"}]'
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: oci-wi-broker
+  template:
+    metadata:
+      labels:
+        app: oci-wi-broker
+    spec:
+      serviceAccountName: oci-wi-broker
+      securityContext:
+        runAsNonRoot: true
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: broker
+          image: image-registry.openshift-image-registry.svc:5000/oci-wi-broker/oci-wi-broker:latest
+          ports:
+            - name: https
+              containerPort: 8443
+          env:
+            - name: OCI_REGION
+              value: <REGION>
+            - name: OCI_DOMAIN_URL
+              value: <DOMAIN_URL>          # https://idcs-xxxx.identity.oraclecloud.com (no path)
+            - name: OCI_VAULT_ID
+              value: <VAULT_OCID>
+            - name: OCI_CLIENT_ID
+              valueFrom:
+                secretKeyRef: {name: oci-wi-broker-oauth, key: client-id}
+            - name: OCI_CLIENT_SECRET
+              valueFrom:
+                secretKeyRef: {name: oci-wi-broker-oauth, key: client-secret}
+            - name: SERVICE_ACCOUNT_NAME
+              value: default
+            - name: AUTH_TOKEN_FILE
+              value: /etc/oci-wi-broker/auth/token
+            - name: TLS_CERT_FILE
+              value: /etc/oci-wi-broker/tls/tls.crt
+            - name: TLS_KEY_FILE
+              value: /etc/oci-wi-broker/tls/tls.key
+          volumeMounts:
+            - {name: auth, mountPath: /etc/oci-wi-broker/auth, readOnly: true}
+            - {name: tls, mountPath: /etc/oci-wi-broker/tls, readOnly: true}
+          readinessProbe:
+            httpGet: {path: /healthz, port: https, scheme: HTTPS}
+            periodSeconds: 10
+          livenessProbe:
+            httpGet: {path: /healthz, port: https, scheme: HTTPS}
+            periodSeconds: 30
+          resources:
+            requests: {cpu: 10m, memory: 32Mi}
+            limits: {memory: 128Mi}
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: ["ALL"]
+      volumes:
+        - name: auth
+          secret: {secretName: oci-wi-broker-auth}
+        - name: tls
+          secret: {secretName: oci-wi-broker-tls}

@@ -1,0 +1,24 @@
+# Builds the broker image inside the cluster from tools/oci-wi-broker
+# (binary source: oc start-build oci-wi-broker --from-dir=tools/oci-wi-broker).
+apiVersion: image.openshift.io/v1
+kind: ImageStream
+metadata:
+  name: oci-wi-broker
+  namespace: oci-wi-broker
+---
+apiVersion: build.openshift.io/v1
+kind: BuildConfig
+metadata:
+  name: oci-wi-broker
+  namespace: oci-wi-broker
+spec:
+  source:
+    type: Binary
+  strategy:
+    type: Docker
+    dockerStrategy:
+      dockerfilePath: Dockerfile
+  output:
+    to:
+      kind: ImageStreamTag
+      name: oci-wi-broker:latest
