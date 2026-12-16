@@ -71,6 +71,7 @@ ESO コントローラー ── GET /v1/secrets?namespace=app-a&name=<シーク
 | `yaml/eso/oci-wi-broker/05-service-networkpolicy.yaml` | Service(service CA の証明書)、CA の ConfigMap、NetworkPolicy |
 | `yaml/eso/oci-wi-broker/06-clustersecretstore.yaml` | 共通の ClusterSecretStore(webhook) |
 | `yaml/eso/oci-wi-broker/07-externalsecret.yaml` | アプリ側が書く ExternalSecret の例 |
+| `docs/oci-wi-broker-spec.md` | 仕様書(目的、要素技術、インターフェース、設定、セキュリティ、制約、保守) |
 | `tools/oci-wi-broker/scripts/*.sh` | 信頼設定の `request.json` の作成、デプロイ、片付けのスクリプト。使い方は [oci-wi-broker-rebuild.md](oci-wi-broker-rebuild.md) |
 
 **ブローカーの設定(環境変数)**
