@@ -207,6 +207,7 @@ ESO が動くノード (OCI インスタンス) の ID で認証する方式。�
 - Secret は ClusterSecretStore から参照し、アプリの Namespace には置かない (アプリの Namespace の管理者が鍵を取り出せるため)。
 - IAM ポリシーに通信元の条件 (ネットワーク・ソース) を付け、クラスタの出口 IP からしか使えないようにする。
 - フィンガープリントは公開鍵の識別子で、秘密情報ではない。
+- 上記を具体化した設計案 (OCI の権限・通信元の条件、鍵をファイルに残さない作成手順、受付ポリシーによるアプリ間の分離、止めずにローテーションする手順、残るリスク) は [oci-apikey-hardening.md](docs/oci-apikey-hardening.md) を参照。
 
 #### 5.2.4 推奨ロードマップ (現時点の考え)
 
@@ -347,6 +348,7 @@ Allow <誰が> to <何をする> <何に> in compartment <どこで> where <条�
 - [oci-workload-identity.md](docs/oci-workload-identity.md) — OCI Vault の認証方式: Workload Identity の処理方式と比較（OCI 側は OpenShift で成立を確認。ESO の oracle プロバイダーは OKE 専用で非対応）
 - [oci-wi-broker.md](docs/oci-wi-broker.md) — Workload Identity を ESO の Webhook プロバイダーと自作ブローカーで使う構成（クラスタで検証済み。API キーなしで同期でき、Namespace ごとに権限が分かれることを確認）
 - [oci-wi-broker-rebuild.md](docs/oci-wi-broker-rebuild.md) — 上記の構成を作り直す・片付ける手順（OCI 側の 3 つ、`deploy.sh`、`cleanup.sh`）
+- [oci-apikey-hardening.md](docs/oci-apikey-hardening.md) — OCI Vault: API キー方式のリスクを抑えて使う設計案（自作コードなし。ESO・OpenShift・OCI IAM の標準機能だけで対策）
 - [oci-instance-principal.md](docs/oci-instance-principal.md) — OCI Vault の認証方式: Instance Principal の処理方式と比較、OpenShift での制約と検証結果
 - [External Secrets Operator for Red Hat OpenShift (OCP 4.20)](https://docs.redhat.com/en/documentation/openshift_container_platform/4.20/html/security_and_compliance/external-secrets-operator-for-red-hat-openshift) — Red Hat 公式。動作確認済みの保管庫の一覧
 - [ExternalSecret API (external-secrets.io)](https://external-secrets.io/latest/api/externalsecret/) — `refreshInterval` と `refreshPolicy` の仕様
