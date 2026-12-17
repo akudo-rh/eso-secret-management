@@ -2,7 +2,7 @@
 
 [oci-apikey-hardening.md](oci-apikey-hardening.md) の R4(使われ方の監視)と K5(Secret を読んだ記録)を具体化した設計案。**鍵が漏れた・悪用された・同期が止まったことに、どれだけ早く気づけるか**を扱う。
 
-- 状態: **設計案(2026-12-17)**。✔ 以外は未検証
+- 状態: **設計案(2026-12-17)、検証中**。C1 は確認済み(7 章)。✔ 以外は未検証
 - 確度の凡例: **✔** 検証済み・仕様で確認 / **△** 推定(要検証) / **？** 未確認
 
 ## 1. 何に気づきたいか
@@ -23,7 +23,7 @@
 
 | 仕組み | 製品 | 使い方 | 確度 |
 |---|---|---|---|
-| **OCI Audit** | OCI 標準(追加費用なし、既定で有効、保持期間 365 日) | OCI の API の呼び出しが、呼び出したユーザー、IP、操作、結果とともに記録される | ✔(仕様) / △(Vault の読み取りと、拒否された要求も記録されるか。6 章の C1) |
+| **OCI Audit** | OCI 標準(追加費用なし、既定で有効、保持期間 365 日) | OCI の API の呼び出しが、呼び出したユーザー、IP、操作、結果とともに記録される | ✔(Vault の読み取りと、ポリシーで拒否された要求も記録される。7.1) |
 | OCI Logging の検索 | OCI 標準 | 監査ログを条件で検索する(`_Audit` ロググループ) | ✔(仕様) |
 | **Connector Hub + Notifications** | OCI 標準 | 監査ログのうち条件に合うものを、通知のトピック(メールなど)に送る | △(6 章の C2) |
 | Cloud Guard | OCI 標準 | 古い API キーなどを検出するルールがある | △ |
@@ -107,3 +107,30 @@ OpenShift の監査ログに、`oci-eso-credentials` の Secret を `get` / `lis
 | C2 | Connector Hub + Notifications で、条件に合う記録だけがメールで届くか | トピックとコネクターを作り、ESO に読み直させて通知を確認する | OCI |
 | C3 | アイデンティティ・ドメイン内の変更(API キーの追加・削除)が OCI Audit に出るか | C1 と同じ検索で、05:18 UTC の追加と、その後の削除を探す | なし |
 | C4 | OpenShift の監査ログに、`oci-eso-credentials` の Secret の取得が出るか | `oc adm node-logs` で、検証中の取得(4.2 の手順、V4 のコピー)を探す | なし |
+
+## 7. 検証結果(2026-12-17、社内検証環境)
+
+### 7.1 C1: 監査ログに残っているもの
+
+Logging の検索(テナンシ全体の `_Audit_Include_Subcompartment`、03:00〜07:04 UTC)で、ESO 専用ユーザーの記録を集計した。
+
+```
+search "<tenancy_ocid>/_Audit_Include_Subcompartment"
+| where data.identity.principalId = '<ESO 専用ユーザーの OCID>'
+| summarize count() by data.eventName, data.identity.ipAddress, data.response.status
+```
+
+| 件数 | `data.eventName` | `data.identity.ipAddress` | `data.response.status` | 呼び出し元 |
+|---|---|---|---|---|
+| 1 | `GetSecretBundleByName` | 踏み台サーバのパブリック IP | 200 | 踏み台サーバ(段階 1。通信元の条件なし) |
+| 3 | `GetSecretBundleByName` | 踏み台サーバのパブリック IP | 404 | 踏み台サーバ(段階 2 以降。通信元の条件で拒否) |
+| 27 | `GetVault` | `10.0.24.0,241.128.165.38` | 200 | ESO(ClusterSecretStore の接続確認) |
+| 9 | `GetSecretBundleByName` | `10.0.24.0,241.128.165.38` | 200 | ESO(ExternalSecret の同期) |
+
+**わかったこと**
+
+- ✔ **Vault の読み取り(`GetSecretBundleByName`、`GetVault`)は監査ログに記録される。** ESO の想定の操作はこの 2 つ(3.1 を確定)。
+- ✔ **ポリシーで拒否された要求(404)も記録される。** 漏れた鍵を外で使おうとした試みに、拒否されていても気づける(M1)。
+- ✔ **呼び出し元の IP で、ESO と外部を区別できる。** 踏み台サーバ(public サブネット)からの要求は、インターネット・ゲートウェイ経由のためパブリック IP で記録された。
+- ESO からの要求の IP は、**ワーカーノードのプライベート IP とサービス・ゲートウェイ側のアドレスの 2 つ**がカンマ区切りで入る(`10.0.24.0,241.128.165.38`)。M1 の条件は「クラスタのサブネットの IP を含むか」で書く(完全一致ではなく、部分一致や正規表現)。`241.128.x.x` が何を表すかは未確認。？
+- ✘ **鍵の入れ替え直後の 401(ESO のログで 88 件)は、この条件では出てこない。** 認証に失敗した要求は、ユーザーが特定されないため `principalId` で絞ると漏れると考えられる(推定。C1b)。
