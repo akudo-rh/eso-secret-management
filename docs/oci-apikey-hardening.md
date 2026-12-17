@@ -2,7 +2,7 @@
 
 OpenShift on OCI で ESO から OCI Vault を使う場合の、**API キー方式を本番で使うための設計案**。README 5.2.3 の管理案を具体化したもの。
 
-- 状態: **設計案(2026-12-16)、社内検証環境で検証中(2026-12-17)**。V1・V2・V3・V5 は確認済み(8 章)。API キー方式そのものは検証済み([eso-oci-vault-verification.md](eso-oci-vault-verification.md))。本書の対策は、✔ 以外は未検証
+- 状態: **設計案(2026-12-16)、社内検証環境で検証中(2026-12-17)**。V1〜V5 は確認済み(8 章)。API キー方式そのものは検証済み([eso-oci-vault-verification.md](eso-oci-vault-verification.md))。本書の対策は、✔ 以外は未検証
 - 確度の凡例: **✔** 検証済み・仕様で確認 / **△** 推定(要検証) / **？** 未確認
 
 ## 1. この案を検討する理由
@@ -84,9 +84,9 @@ E2 の例:
 
 | # | 対策 | 内容 | 確度 |
 |---|---|---|---|
-| R1 | **定期的に入れ替える(例: 90 日)** | OCI の API キーは 1 ユーザーに 3 つまで登録でき、有効期限はない。新しい鍵を追加 → Secret を更新 → 同期を確認 → 古い鍵を削除、の順で、止めずに入れ替える(4.3) | ✔(3 つまで) / △(止めずに入れ替えられるか。V4) |
+| R1 | **定期的に入れ替える(例: 90 日)** | OCI の API キーは 1 ユーザーに 3 つまで登録でき、有効期限はない。新しい鍵を追加 → 使えることを確認 → Secret を更新 → 同期を確認 → 古い鍵を削除、の順で、止めずに入れ替える(4.3) | ✔(8.4) |
 | R2 | **鍵の年齢を確認する** | `oci iam user api-key list --user-id <ユーザー>` の作成日時で、期限を過ぎた鍵がないかを定期的に確認する | ✔ |
-| R3 | **漏えい時はすぐ失効** | コンソールでその API キーを削除すれば、すぐに使えなくなる。そのあと 4.3 の手順で新しい鍵を入れる | ✔(OCI の仕様) |
+| R3 | **漏えい時はすぐ失効** | コンソールでその API キーを削除する。**削除が反映されるまで、しばらく使える可能性がある**(8.4)ため、その間は O4 の通信元の条件が守りになる。そのあと 4.3 の手順で新しい鍵を入れる | △(削除直後に、古い鍵の要求が 401 ではなく 404 になった。8.4) |
 | R4 | **使われ方を監視する** | OCI の監査ログで、ESO 専用ユーザーの操作を見る。`GetSecretBundle` と `GetVault` 以外の操作や、クラスタの出口以外からの呼び出しがあれば通知する(Logging + Monitoring のアラーム、または Cloud Guard) | △(仕組みは要設計) |
 
 ## 4. 手順(案)
@@ -129,14 +129,27 @@ echo "fingerprint: $FP"
 
 ### 4.3 ローテーション(止めずに入れ替える)
 
+**新しい鍵が OCI で使えるようになるまで、時間差がある**(8.4)。本番の Secret は、新しい鍵が使えることを ESO で確かめてから切り替える。
+
 | 順 | 作業 | 確認 |
 |---|---|---|
-| 1 | 4.2 と同じ方法で新しい鍵を作る。ただし Secret は `oc create secret ... --dry-run=client -o yaml \| oc apply -f -` で上書きする | — |
-| 2 | 新しい公開鍵を OCI に追加する(この時点で新旧どちらの鍵でも使える) | フィンガープリントの一致 |
-| 3 | ESO に読み直させる: `oc annotate clustersecretstore oci-vault force-sync=$(date +%s) --overwrite` | ClusterSecretStore が `READY=True`。ExternalSecret の同期が成功 |
-| 4 | 古い API キーを OCI から削除する | 同期が続けて成功する |
+| 1 | 4.2 と同じ方法で新しい鍵を作り、**仮の Secret** `oci-eso-apikey-next` に入れる(本番の Secret はまだ変えない) | 公開鍵とフィンガープリントが表示される |
+| 2 | 新しい公開鍵を OCI に追加する(新旧どちらの鍵も登録された状態) | フィンガープリントの一致 |
+| 3 | 仮の Secret を参照する**確認用の ClusterSecretStore** `oci-vault-next` を作る(`conditions` なし、内容は `oci-vault` と同じで Secret 名だけ違う) | `READY=True` になるまで待つ。`401` の間は、まだ反映されていない |
+| 4 | 仮の Secret の中身を本番の Secret `oci-eso-apikey` にコピーし、仮の Secret と確認用の ClusterSecretStore を消す | — |
+| 5 | ESO に読み直させる: `oc annotate clustersecretstore oci-vault force-sync=$(date +%s) --overwrite` | `oci-vault` が `READY=True`、ExternalSecret が `SecretSynced` |
+| 6 | 古い API キーを OCI から削除する | 同期が続けて成功する |
 
-順番を逆にする(先に古い鍵を消す)と、Secret を更新するまで同期が止まる。
+- 順番を逆にする(先に古い鍵を消す)と、Secret を更新するまで同期が止まる。
+- 3 を飛ばすと、OCI に反映される前に ESO が新しい鍵を使い、しばらく同期が失敗する(8.4 で実際に起きた)。失敗している間も、作成済みの Secret は残るので、アプリは止まらない。
+
+コピーのコマンド(値は画面に出ない):
+
+```bash
+oc -n oci-eso-credentials get secret oci-eso-apikey-next -o json \
+  | python3 -c 'import json,sys; s=json.load(sys.stdin); print(json.dumps({"apiVersion":"v1","kind":"Secret","metadata":{"name":"oci-eso-apikey","namespace":"oci-eso-credentials"},"type":"Opaque","data":s["data"]}))' \
+  | oc apply -f -
+```
 
 ### 4.4 OpenShift 側
 
@@ -174,7 +187,7 @@ oc label namespace app-a eso.oci-vault/enabled=true
 | V1 ✔ | **ネットワーク・ソースの条件が API キーの呼び出しに効くか**(クラスタからは読める、踏み台サーバや手元の PC からは同じ鍵で読めない) | 4.1 のポリシーで、クラスタの ESO と、踏み台サーバの OCI CLI から同じ鍵で読む |
 | V2 ✔ | 4.2 の手順で、ファイルを残さずに鍵を登録できるか | 実施後に `ls`、`history` で確認 |
 | V3 ✔ | ValidatingAdmissionPolicy で、ExternalSecret の作成が想定どおり許可・拒否されるか | 3.3 の表の 3 パターンを作る |
-| V4 | 4.3 のローテーションで、同期が止まらないか | 手順どおりに入れ替え、ExternalSecret の状態と ESO のログを見る |
+| V4 ✔ | 4.3 のローテーションで、同期が止まらないか | 手順どおりに入れ替え、ExternalSecret の状態と ESO のログを見る |
 | V5 ✔ | ClusterSecretStore の `conditions` で、ラベルのない Namespace から使えないか | ラベルなしの Namespace で ExternalSecret を作る |
 | V6 | 監査ログの監視(R4・K5)の仕組み | 設計して、テスト用の操作で通知が来るか確認する |
 
@@ -237,6 +250,26 @@ Allow group eso-readers-test to read vaults in compartment tpn where request.net
 
 **注意:** 受付ポリシーは、既存の ExternalSecret を遡って拒否しない。導入前に作られた、決まりに合わない ExternalSecret は同期を続けるので、導入時に一覧で確認する(例: `oc get externalsecret -A -o json` で、`oci-vault` を使い、名前が Namespace 名で始まらないものを探す)。
 
+### 8.4 ローテーション(V4)
+
+当初の 4.3 の手順を改め、新しい鍵をいったん仮の Secret に置いてから切り替えた。
+
+| 順 | 作業 | 結果 |
+|---|---|---|
+| 1 | 新しい鍵を仮の Secret `oci-eso-apikey-next` に作成 | ✔ |
+| 2 | 新しい公開鍵を OCI に追加(05:18:55 UTC) | ✔ フィンガープリント一致。API キーは 2 つ |
+| 3 | 本番の Secret を新しい鍵に切り替え、すぐに ESO に読み直させた | **✘ `InvalidProviderConfig`。ESO のログは `KmsVault service failed to GetVault, HTTP status code 401`** |
+| 4 | 古い API キーを OCI から削除 | ✔ |
+| 5 | 約 20 分後に ESO に読み直させた | ✔ `Valid` / `SecretSynced`。新しい鍵だけで同期できた |
+| 5 | 古い鍵で踏み台サーバから読む | `NotAuthorizedOrNotFound`(**404**)。想定は `NotAuthenticated`(401) |
+| — | OCI コンソールの API キー一覧 | ✔ 新しい鍵 1 つだけ |
+
+**わかったこと**
+
+- **新しい API キーは、追加してすぐには使えない。** 3 の 401 は、追加から数分以内に新しい鍵で認証したため(推定。新しい鍵自体は 5 で正常に使えた)。4.3 に、ESO で新しい鍵を確かめてから切り替える手順(確認用の ClusterSecretStore)を加えた。
+- **削除した API キーも、すぐには無効にならない可能性がある。** 5 の 404 は「認証は通り、ポリシー(通信元の条件)で拒否された」ことを示す。鍵が無効なら 401 になるはずなので、削除の直後はまだ認証に使えていたと考えられる(推定)。古い鍵は 5 で消したため、再確認はできていない。**漏えい時に鍵を削除しても、反映までの間は O4 の通信元の条件が守りになる。**
+- 3 で同期が失敗している間も、作成済みの Secret は残り、アプリには影響しない。
+
 ## 7. 決めること
 
 | # | 事項 | 案 |
@@ -245,3 +278,4 @@ Allow group eso-readers-test to read vaults in compartment tpn where request.net
 | D2 | シークレット名の決まり | `<Namespace>-<名前>`(README 6.3 の案 a) |
 | D3 | 監視の通知先と対応手順 | 誰が受けて、どこまでを何分以内に行うか |
 | D4 | 厳密に分けるアプリの扱い | 別ユーザー・別 ClusterSecretStore にするかどうか |
+| D5 | ExternalSecret の `refreshInterval` | Vault の値を変えてから Secret に反映されるまでの最大時間。短いほど反映が早いが、OCI の API の呼び出しが増える。検証は 1 時間。急ぐときは `force-sync` の注釈で個別に読み直す |
