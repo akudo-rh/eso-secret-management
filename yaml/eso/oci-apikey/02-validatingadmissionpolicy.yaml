@@ -2,6 +2,7 @@
 # "<namespace>-" through the ClusterSecretStore oci-vault. The API key can read
 # every secret in the compartment, so app separation is enforced here.
 # Not verified on a cluster yet (docs/oci-apikey-hardening.md, item V3).
+# The CEL expressions were evaluated with cel-go against test cases.
 apiVersion: admissionregistration.k8s.io/v1
 kind: ValidatingAdmissionPolicy
 metadata:
@@ -14,6 +15,11 @@ spec:
         apiVersions: ["*"]
         operations: ["CREATE", "UPDATE"]
         resources: ["externalsecrets"]
+  # Check only when the spec is created or changed, so that annotations such
+  # as force-sync and metadata updates on existing objects are not blocked.
+  matchConditions:
+    - name: spec-created-or-changed
+      expression: "oldObject == null || object.spec != oldObject.spec"
   variables:
     - name: prefix
       expression: "namespaceObject.metadata.name + '-'"
