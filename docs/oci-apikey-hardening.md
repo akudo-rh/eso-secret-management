@@ -2,7 +2,7 @@
 
 OpenShift on OCI で ESO から OCI Vault を使う場合の、**API キー方式を本番で使うための設計案**。README 5.2.3 の管理案を具体化したもの。
 
-- 状態: **設計案(2026-12-16)**。API キー方式そのものは検証済み([eso-oci-vault-verification.md](eso-oci-vault-verification.md))。本書の対策は、✔ 以外は未検証
+- 状態: **設計案(2026-12-16)、社内検証環境で検証中(2026-12-17)**。V1・V2・V5 は確認済み(8 章)。API キー方式そのものは検証済み([eso-oci-vault-verification.md](eso-oci-vault-verification.md))。本書の対策は、✔ 以外は未検証
 - 確度の凡例: **✔** 検証済み・仕様で確認 / **△** 推定(要検証) / **？** 未確認
 
 ## 1. この案を検討する理由
@@ -49,13 +49,13 @@ API キーが漏れると、そのユーザーが読めるシークレットを�
 | O1 | **ESO 専用ユーザーを環境ごとに 1 人** | 例: `eso-reader-dev` / `eso-reader-stg` / `eso-reader-prod`。個人のユーザーは使わない | ✔(README 5.2.3) |
 | O2 | **API キー以外の使い方を無効にする** | ユーザーの「Edit user capabilities」で、API keys だけを有効にする(コンソールのパスワード、認証トークンなどは無効)。鍵が漏れても、コンソールにはログインできない | △(機能は OCI にある。設定は要確認) |
 | O3 | **読むだけ・環境のコンパートメントだけ** | `Allow group eso-readers-prod to read secret-bundles in compartment prod` と `... to read vaults in compartment prod`(SecretStore の接続確認に必要)。`manage` や `use` は付けない。必要なら `where target.vault.id = '<Vault の OCID>'` で Vault も絞る | ✔(read vaults が必要なことは検証済み) / △(Vault の条件) |
-| O4 | **クラスタの出口からだけ使える** | ネットワーク・ソースにクラスタの出口(NAT ゲートウェイのパブリック IP、またはサービス・ゲートウェイ経由なら VCN)を登録し、ポリシーに `where request.networkSource.name = '<名前>'` を付ける。鍵が漏れても、クラスタの外からは使えない | △(**最重要の検証項目**。V1) |
+| O4 | **クラスタの出口からだけ使える** | ネットワーク・ソースにクラスタの出口(NAT ゲートウェイのパブリック IP、またはサービス・ゲートウェイ経由なら VCN とワーカーのサブネット)を登録し、ポリシーに `where request.networkSource.name = '<名前>'` を付ける。鍵が漏れても、クラスタの外からは使えない | ✔(社内検証環境で確認。8.2。お客さまの経路設計は要確認) |
 
 ### 3.2 鍵の作成と置き場所(T1・T2)
 
 | # | 対策 | 内容 | 確度 |
 |---|---|---|---|
-| K1 | **秘密鍵をファイルとして残さない** | 踏み台サーバで `openssl` で作り、そのまま `oc create secret` に渡す。OCI には公開鍵だけを登録する(コンソールの「Generate API key pair」でダウンロードしない)。手順は 4 章 | ✔(仕組みとして) |
+| K1 | **秘密鍵をファイルとして残さない** | 踏み台サーバで `openssl` で作り、そのまま `oc create secret` に渡す。OCI には公開鍵だけを登録する(コンソールの「Generate API key pair」でダウンロードしない)。手順は 4 章 | ✔(8.1) |
 | K2 | **専用の Namespace に置く** | `oci-eso-credentials` を作り、プラットフォームチームだけが入れる。アプリの Namespace には置かない(Namespace の管理者は Secret を読めるため) | ✔(README 5.2.3) |
 | K3 | **ClusterSecretStore から参照する** | `yaml/eso/oci-apikey/01-clustersecretstore.yaml`。アプリ側は SecretStore を作らず、鍵の場所も知らない | ✔(ESO の機能) |
 | K4 | **etcd の暗号化** | OpenShift の `apiserver` の設定で、etcd 内の Secret を暗号化する(`aesgcm`)。etcd のバックアップから鍵を読まれないようにする | ✔(OpenShift の標準機能) |
@@ -67,7 +67,7 @@ API キーのユーザーは、コンパートメントのシークレットを�
 
 | # | 対策 | 内容 | 確度 |
 |---|---|---|---|
-| E1 | **使える Namespace を限定する** | ClusterSecretStore の `conditions` で、ラベル `eso.oci-vault/enabled=true` の Namespace だけに許可する。Namespace のラベルはクラスタ管理者しか変えられない(プロジェクトの管理者は Namespace 自体を編集できない) | ✔(ESO の機能) / △(ラベルの権限は要確認) |
+| E1 | **使える Namespace を限定する** | ClusterSecretStore の `conditions` で、ラベル `eso.oci-vault/enabled=true` の Namespace だけに許可する。Namespace のラベルはクラスタ管理者しか変えられない(プロジェクトの管理者は Namespace 自体を編集できない) | ✔(8.1) / △(ラベルの権限は要確認) |
 | E2 | **シークレット名の決まりを強制する** | OCI のシークレット名を `<Namespace>-<名前>` とし、Kubernetes 標準の **ValidatingAdmissionPolicy** で「自分の Namespace 名で始まる名前しか指定できない」ようにする(`yaml/eso/oci-apikey/02-validatingadmissionpolicy.yaml`)。`dataFrom.find`(まとめて取得)と、項目ごとの `sourceRef` は禁止する | △(式の判定はテストで確認済み。クラスタでは未検証。V3) |
 | E3 | **SecretStore・ClusterSecretStore を作れる人を限定** | ClusterSecretStore はクラスタ管理者だけ(既定)。アプリ担当者に SecretStore の作成権限を与える場合も、OCI の鍵を持っていないので、この ClusterSecretStore の権限は使えない | ✔ |
 | E4 | **ESO を最新に保つ** | Red Hat 版 Operator の更新に追従する | ✔ |
@@ -123,7 +123,9 @@ echo "fingerprint: $FP"
 
 表示された公開鍵(`-----BEGIN PUBLIC KEY-----` から `-----END PUBLIC KEY-----` まで)を、OCI コンソールのユーザー → API keys → **Add API key** → **Paste public key** に貼る。登録後に表示されるフィンガープリントが `fingerprint:` と一致することを確認する。
 
-> 秘密鍵はシェルの変数にだけ一時的に置き、`unset` で消す。コマンドの引数や履歴には残らない。△(手順は要検証。V2)
+> 秘密鍵はシェルの変数にだけ一時的に置き、`unset` で消す。コマンドの引数や履歴には残らない。✔(8.1)
+>
+> 途中で接続が切れた場合は、Namespace と Secret の有無を確かめてから進める。Secret が作成済みなら、新しい鍵は作らず、Secret の秘密鍵から公開鍵を表示する(`oc get secret ... -o jsonpath='{.data.privateKey}' | base64 -d | openssl rsa -pubout`)。
 
 ### 4.3 ローテーション(止めずに入れ替える)
 
@@ -169,12 +171,56 @@ oc label namespace app-a eso.oci-vault/enabled=true
 
 | # | 内容 | 方法 |
 |---|---|---|
-| V1 | **ネットワーク・ソースの条件が API キーの呼び出しに効くか**(クラスタからは読める、踏み台サーバや手元の PC からは同じ鍵で読めない) | 4.1 のポリシーで、クラスタの ESO と、踏み台サーバの OCI CLI から同じ鍵で読む |
-| V2 | 4.2 の手順で、ファイルを残さずに鍵を登録できるか | 実施後に `ls`、`history` で確認 |
+| V1 ✔ | **ネットワーク・ソースの条件が API キーの呼び出しに効くか**(クラスタからは読める、踏み台サーバや手元の PC からは同じ鍵で読めない) | 4.1 のポリシーで、クラスタの ESO と、踏み台サーバの OCI CLI から同じ鍵で読む |
+| V2 ✔ | 4.2 の手順で、ファイルを残さずに鍵を登録できるか | 実施後に `ls`、`history` で確認 |
 | V3 | ValidatingAdmissionPolicy で、ExternalSecret の作成が想定どおり許可・拒否されるか | 3.3 の表の 3 パターンを作る |
 | V4 | 4.3 のローテーションで、同期が止まらないか | 手順どおりに入れ替え、ExternalSecret の状態と ESO のログを見る |
-| V5 | ClusterSecretStore の `conditions` で、ラベルのない Namespace から使えないか | ラベルなしの Namespace で ExternalSecret を作る |
+| V5 ✔ | ClusterSecretStore の `conditions` で、ラベルのない Namespace から使えないか | ラベルなしの Namespace で ExternalSecret を作る |
 | V6 | 監査ログの監視(R4・K5)の仕組み | 設計して、テスト用の操作で通知が来るか確認する |
+
+## 8. 検証結果(2026-12-17、社内検証環境)
+
+> **社内検証環境の VCN 設定での結果。** お客さまの環境では、ワーカーノードから OCI のサービスへの経路(サービス・ゲートウェイか NAT ゲートウェイか、サブネットの構成)を、ネットワークの担当者に確認する必要がある。
+>
+> 公開リポジトリのため、OCID などは `<...>` に置き換えている。
+
+**作成したもの**
+
+| 場所 | リソース | 内容 |
+|---|---|---|
+| OCI | ユーザー `eso-reader-test`(Default ドメイン) | capabilities は API keys のみ |
+| OCI | グループ `eso-readers-test` | 上のユーザーだけ |
+| OCI | ポリシー `eso-apikey-test-policy`(コンパートメント `tpn`) | `read secret-bundles`(`target.secret.name = 'eso-demo-password'`)と `read vaults`。段階 2 で通信元の条件を追加 |
+| OCI | ネットワーク・ソース `cluster-test-egress` | VCN `<vcn_ocid>`、IP の範囲 `10.0.16.0/20`(OpenShift のワーカーのサブネット) |
+| クラスタ | Namespace `oci-eso-credentials`、Secret `oci-eso-apikey` | 鍵の置き場所 |
+| クラスタ | ClusterSecretStore `oci-vault` | `01-clustersecretstore.yaml` と同じ内容 |
+| クラスタ | Namespace `apikey-test`、ExternalSecret `eso-demo-password` | 確認用 |
+
+### 8.1 段階 1: 鍵の登録と同期(通信元の条件なし)
+
+| 確認 | 結果 |
+|---|---|
+| V2: ファイルを残さずに鍵を登録 | ✔ 作成時のフィンガープリントと、OCI に表示されたものが一致。作業フォルダは空、Secret のキーは `fingerprint` と `privateKey` の 2 つ |
+| ClusterSecretStore | ✔ `Valid` / `READY=True`(`store validated`) |
+| V5: ラベルのない Namespace | ✔ `SecretSyncedError`。ESO のログは `using cluster store "oci-vault" is not allowed from namespace "apikey-test": denied by spec.condition` |
+| ラベルを付けたあと | ✔ `SecretSynced`、値の長さ 20 |
+| 同じ鍵を踏み台サーバ(`10.0.6.126`、public サブネット)の OCI CLI で使う | **読めた(長さ 20)** ← 通信元の条件がないと、漏れた鍵はどこからでも使える |
+
+### 8.2 段階 2: 通信元の条件(V1)
+
+ワーカーノードのサブネットのルート表は、`All NRT Services In Oracle Services Network` → サービス・ゲートウェイ、`0.0.0.0/0` → NAT ゲートウェイ。OCI のサービスへの通信はサービス・ゲートウェイを通るため、ネットワーク・ソースはパブリック IP ではなく **VCN + ワーカーのサブネット**で指定した。
+
+```
+Allow group eso-readers-test to read secret-bundles in compartment tpn where all { target.secret.name = 'eso-demo-password', request.networkSource.name = 'cluster-test-egress' }
+Allow group eso-readers-test to read vaults in compartment tpn where request.networkSource.name = 'cluster-test-egress'
+```
+
+| 読み取り元 | 結果 |
+|---|---|
+| ESO(ワーカーノード `10.0.20.165`、`10.0.24.0`) | ✔ ClusterSecretStore は `Valid`、ExternalSecret は `SecretSynced` のまま(強制的に同期し直して確認) |
+| 踏み台サーバの OCI CLI(同じ鍵) | ✔ **`NotAuthorizedOrNotFound`(404)で拒否** |
+
+**V1 の結論: 通信元の条件で、漏れた API キーをクラスタの外から使えないようにできる。** ESO から Vault への通信がサービス・ゲートウェイを通り、OCI からは VCN のプライベート IP に見えることも確認できた。
 
 ## 7. 決めること
 
