@@ -87,7 +87,7 @@ E2 の例:
 | R1 | **定期的に入れ替える(例: 90 日)** | OCI の API キーは 1 ユーザーに 3 つまで登録でき、有効期限はない。新しい鍵を追加 → 使えることを確認 → Secret を更新 → 同期を確認 → 古い鍵を削除、の順で、止めずに入れ替える(4.3) | ✔(8.4) |
 | R2 | **鍵の年齢を確認する** | `oci iam user api-key list --user-id <ユーザー>` の作成日時で、期限を過ぎた鍵がないかを定期的に確認する | ✔ |
 | R3 | **漏えい時はすぐ失効** | コンソールでその API キーを削除する。**削除が反映されるまで、しばらく使える可能性がある**(8.4)ため、その間は O4 の通信元の条件が守りになる。そのあと 4.3 の手順で新しい鍵を入れる | △(削除直後に、古い鍵の要求が 401 ではなく 404 になった。8.4) |
-| R4 | **使われ方を監視する** | OCI の監査ログで、ESO 専用ユーザーの操作を見る。`GetSecretBundle` と `GetVault` 以外の操作や、クラスタの出口以外からの呼び出しがあれば通知する(Logging + Monitoring のアラーム、または Cloud Guard) | △(仕組みは要設計) |
+| R4 | **使われ方を監視する** | OCI の監査ログで、ESO 専用ユーザーの操作を見る。`GetSecretBundle` と `GetVault` 以外の操作や、クラスタの出口以外からの呼び出しがあれば通知する(Logging + Monitoring のアラーム、または Cloud Guard)。設計は [oci-apikey-monitoring.md](oci-apikey-monitoring.md) | △(設計案あり。V6) |
 
 ## 4. 手順(案)
 
@@ -189,7 +189,7 @@ oc label namespace app-a eso.oci-vault/enabled=true
 | V3 ✔ | ValidatingAdmissionPolicy で、ExternalSecret の作成が想定どおり許可・拒否されるか | 3.3 の表の 3 パターンを作る |
 | V4 ✔ | 4.3 のローテーションで、同期が止まらないか | 手順どおりに入れ替え、ExternalSecret の状態と ESO のログを見る |
 | V5 ✔ | ClusterSecretStore の `conditions` で、ラベルのない Namespace から使えないか | ラベルなしの Namespace で ExternalSecret を作る |
-| V6 | 監査ログの監視(R4・K5)の仕組み | 設計して、テスト用の操作で通知が来るか確認する |
+| V6 | 監査ログの監視(R4・K5)の仕組み([oci-apikey-monitoring.md](oci-apikey-monitoring.md)) | 設計して、テスト用の操作で通知が来るか確認する |
 
 ## 8. 検証結果(2026-12-17、社内検証環境)
 

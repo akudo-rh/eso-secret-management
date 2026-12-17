@@ -349,6 +349,7 @@ Allow <誰が> to <何をする> <何に> in compartment <どこで> where <条�
 - [oci-wi-broker.md](docs/oci-wi-broker.md) — Workload Identity を ESO の Webhook プロバイダーと自作ブローカーで使う構成（クラスタで検証済み。API キーなしで同期でき、Namespace ごとに権限が分かれることを確認）
 - [oci-wi-broker-rebuild.md](docs/oci-wi-broker-rebuild.md) — 上記の構成を作り直す・片付ける手順（OCI 側の 3 つ、`deploy.sh`、`cleanup.sh`）
 - [oci-apikey-hardening.md](docs/oci-apikey-hardening.md) — OCI Vault: API キー方式のリスクを抑えて使う設計案（自作コードなし。ESO・OpenShift・OCI IAM の標準機能だけで対策）
+- [oci-apikey-monitoring.md](docs/oci-apikey-monitoring.md) — 上記の API キー方式の監視の設計案（OCI Audit、Connector Hub、OpenShift の監査ログ）
 - [oci-instance-principal.md](docs/oci-instance-principal.md) — OCI Vault の認証方式: Instance Principal の処理方式と比較、OpenShift での制約と検証結果
 - [External Secrets Operator for Red Hat OpenShift (OCP 4.20)](https://docs.redhat.com/en/documentation/openshift_container_platform/4.20/html/security_and_compliance/external-secrets-operator-for-red-hat-openshift) — Red Hat 公式。動作確認済みの保管庫の一覧
 - [ExternalSecret API (external-secrets.io)](https://external-secrets.io/latest/api/externalsecret/) — `refreshInterval` と `refreshPolicy` の仕様
