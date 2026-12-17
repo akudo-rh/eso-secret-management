@@ -2,7 +2,7 @@
 
 OpenShift on OCI で ESO から OCI Vault を使う場合の、**API キー方式を本番で使うための設計案**。README 5.2.3 の管理案を具体化したもの。
 
-- 状態: **設計案(2026-12-16)、社内検証環境で検証中(2026-12-17)**。V1・V2・V5 は確認済み(8 章)。API キー方式そのものは検証済み([eso-oci-vault-verification.md](eso-oci-vault-verification.md))。本書の対策は、✔ 以外は未検証
+- 状態: **設計案(2026-12-16)、社内検証環境で検証中(2026-12-17)**。V1・V2・V3・V5 は確認済み(8 章)。API キー方式そのものは検証済み([eso-oci-vault-verification.md](eso-oci-vault-verification.md))。本書の対策は、✔ 以外は未検証
 - 確度の凡例: **✔** 検証済み・仕様で確認 / **△** 推定(要検証) / **？** 未確認
 
 ## 1. この案を検討する理由
@@ -68,7 +68,7 @@ API キーのユーザーは、コンパートメントのシークレットを�
 | # | 対策 | 内容 | 確度 |
 |---|---|---|---|
 | E1 | **使える Namespace を限定する** | ClusterSecretStore の `conditions` で、ラベル `eso.oci-vault/enabled=true` の Namespace だけに許可する。Namespace のラベルはクラスタ管理者しか変えられない(プロジェクトの管理者は Namespace 自体を編集できない) | ✔(8.1) / △(ラベルの権限は要確認) |
-| E2 | **シークレット名の決まりを強制する** | OCI のシークレット名を `<Namespace>-<名前>` とし、Kubernetes 標準の **ValidatingAdmissionPolicy** で「自分の Namespace 名で始まる名前しか指定できない」ようにする(`yaml/eso/oci-apikey/02-validatingadmissionpolicy.yaml`)。`dataFrom.find`(まとめて取得)と、項目ごとの `sourceRef` は禁止する | △(式の判定はテストで確認済み。クラスタでは未検証。V3) |
+| E2 | **シークレット名の決まりを強制する** | OCI のシークレット名を `<Namespace>-<名前>` とし、Kubernetes 標準の **ValidatingAdmissionPolicy** で「自分の Namespace 名で始まる名前しか指定できない」ようにする(`yaml/eso/oci-apikey/02-validatingadmissionpolicy.yaml`)。`dataFrom.find`(まとめて取得)と、項目ごとの `sourceRef` は禁止する | ✔(8.3) |
 | E3 | **SecretStore・ClusterSecretStore を作れる人を限定** | ClusterSecretStore はクラスタ管理者だけ(既定)。アプリ担当者に SecretStore の作成権限を与える場合も、OCI の鍵を持っていないので、この ClusterSecretStore の権限は使えない | ✔ |
 | E4 | **ESO を最新に保つ** | Red Hat 版 Operator の更新に追従する | ✔ |
 
@@ -173,7 +173,7 @@ oc label namespace app-a eso.oci-vault/enabled=true
 |---|---|---|
 | V1 ✔ | **ネットワーク・ソースの条件が API キーの呼び出しに効くか**(クラスタからは読める、踏み台サーバや手元の PC からは同じ鍵で読めない) | 4.1 のポリシーで、クラスタの ESO と、踏み台サーバの OCI CLI から同じ鍵で読む |
 | V2 ✔ | 4.2 の手順で、ファイルを残さずに鍵を登録できるか | 実施後に `ls`、`history` で確認 |
-| V3 | ValidatingAdmissionPolicy で、ExternalSecret の作成が想定どおり許可・拒否されるか | 3.3 の表の 3 パターンを作る |
+| V3 ✔ | ValidatingAdmissionPolicy で、ExternalSecret の作成が想定どおり許可・拒否されるか | 3.3 の表の 3 パターンを作る |
 | V4 | 4.3 のローテーションで、同期が止まらないか | 手順どおりに入れ替え、ExternalSecret の状態と ESO のログを見る |
 | V5 ✔ | ClusterSecretStore の `conditions` で、ラベルのない Namespace から使えないか | ラベルなしの Namespace で ExternalSecret を作る |
 | V6 | 監査ログの監視(R4・K5)の仕組み | 設計して、テスト用の操作で通知が来るか確認する |
@@ -221,6 +221,21 @@ Allow group eso-readers-test to read vaults in compartment tpn where request.net
 | 踏み台サーバの OCI CLI(同じ鍵) | ✔ **`NotAuthorizedOrNotFound`(404)で拒否** |
 
 **V1 の結論: 通信元の条件で、漏れた API キーをクラスタの外から使えないようにできる。** ESO から Vault への通信がサービス・ゲートウェイを通り、OCI からは VCN のプライベート IP に見えることも確認できた。
+
+### 8.3 受付ポリシー(V3)
+
+`02-validatingadmissionpolicy.yaml` を適用した。型チェックの警告はなし(`typeChecking: {}`)。確認は `oc apply --dry-run=server`(受付ポリシーの判定まで行い、リソースは作らない)で行った。
+
+| # | 試したこと(Namespace `apikey-test`) | 結果 |
+|---|---|---|
+| 1 | シークレット名 `apikey-test-demo` | ✔ 許可(`created (server dry run)`) |
+| 2 | シークレット名 `eso-demo-password` | ✔ 拒否(`OCI Vault secret names must start with apikey-test- ...`) |
+| 3 | `dataFrom.find`(正規表現でまとめて取得) | ✔ 拒否(同上) |
+| 4 | 既存の `eso-demo-password` に `force-sync` の注釈を付ける(`spec` は変えない) | ✔ 許可。同期も `SecretSynced` のまま |
+
+4 は、`matchConditions` で「`spec` の作成・変更時だけ判定する」ようにした効果。これがないと、名前の決まりに合わない既存の ExternalSecret は、注釈を付けることもできなくなる。
+
+**注意:** 受付ポリシーは、既存の ExternalSecret を遡って拒否しない。導入前に作られた、決まりに合わない ExternalSecret は同期を続けるので、導入時に一覧で確認する(例: `oc get externalsecret -A -o json` で、`oci-vault` を使い、名前が Namespace 名で始まらないものを探す)。
 
 ## 7. 決めること
 

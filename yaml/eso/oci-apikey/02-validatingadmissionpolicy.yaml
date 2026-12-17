@@ -1,8 +1,7 @@
 # Lets a namespace read only OCI Vault secrets whose names start with
 # "<namespace>-" through the ClusterSecretStore oci-vault. The API key can read
 # every secret in the compartment, so app separation is enforced here.
-# Not verified on a cluster yet (docs/oci-apikey-hardening.md, item V3).
-# The CEL expressions were evaluated with cel-go against test cases.
+# Verified on OpenShift 4.22 (docs/oci-apikey-hardening.md, 8.3).
 apiVersion: admissionregistration.k8s.io/v1
 kind: ValidatingAdmissionPolicy
 metadata:
