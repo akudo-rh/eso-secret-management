@@ -348,6 +348,7 @@ Allow <誰が> to <何をする> <何に> in compartment <どこで> where <条�
 - [oci-workload-identity.md](docs/oci-workload-identity.md) — OCI Vault の認証方式: Workload Identity の処理方式と比較（OCI 側は OpenShift で成立を確認。ESO の oracle プロバイダーは OKE 専用で非対応）
 - [oci-wi-broker.md](docs/oci-wi-broker.md) — Workload Identity を ESO の Webhook プロバイダーと自作ブローカーで使う構成（クラスタで検証済み。API キーなしで同期でき、Namespace ごとに権限が分かれることを確認）
 - [oci-wi-broker-rebuild.md](docs/oci-wi-broker-rebuild.md) — 上記の構成を作り直す・片付ける手順（OCI 側の 3 つ、`deploy.sh`、`cleanup.sh`）
+- [verification-cleanup.md](docs/verification-cleanup.md) — 検証で作ったリソースの片付け手順（クラスタ・OCI・踏み台サーバ）
 - [oci-wi-broker-spec.md](docs/oci-wi-broker-spec.md) — 自作ブローカーの仕様書（目的、要素技術、インターフェース、設定、セキュリティ、制約、保守）
 - [oci-apikey-hardening.md](docs/oci-apikey-hardening.md) — OCI Vault: API キー方式のリスクを抑えて使う設計案（自作コードなし。ESO・OpenShift・OCI IAM の標準機能だけで対策）
 - [oci-apikey-monitoring.md](docs/oci-apikey-monitoring.md) — 上記の API キー方式の監視の設計案（OCI Audit、Connector Hub、OpenShift の監査ログ）
