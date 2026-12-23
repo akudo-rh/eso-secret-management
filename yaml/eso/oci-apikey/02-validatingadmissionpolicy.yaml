@@ -1,0 +1,48 @@
+# Lets a namespace read only OCI Vault secrets whose names start with
+# "<namespace>-" through the ClusterSecretStore oci-vault. The API key can read
+# every secret in the compartment, so app separation is enforced here.
+# Verified on OpenShift 4.22 (docs/oci-apikey-hardening.md, 8.3).
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicy
+metadata:
+  name: oci-vault-secret-name-prefix
+spec:
+  failurePolicy: Fail
+  matchConstraints:
+    resourceRules:
+      - apiGroups: ["external-secrets.io"]
+        apiVersions: ["*"]
+        operations: ["CREATE", "UPDATE"]
+        resources: ["externalsecrets"]
+  # Check only when the spec is created or changed, so that annotations such
+  # as force-sync and metadata updates on existing objects are not blocked.
+  matchConditions:
+    - name: spec-created-or-changed
+      expression: "oldObject == null || object.spec != oldObject.spec"
+  variables:
+    - name: prefix
+      expression: "namespaceObject.metadata.name + '-'"
+    - name: usesOciVault
+      expression: >-
+        has(object.spec.secretStoreRef) &&
+        object.spec.secretStoreRef.name == 'oci-vault' &&
+        has(object.spec.secretStoreRef.kind) && object.spec.secretStoreRef.kind == 'ClusterSecretStore'
+  validations:
+    # Per-item store overrides would bypass the check below; this setup does not use them.
+    - expression: >-
+        (!has(object.spec.data) || object.spec.data.all(d, !has(d.sourceRef))) &&
+        (!has(object.spec.dataFrom) || object.spec.dataFrom.all(f, !has(f.sourceRef)))
+      message: "sourceRef is not allowed; use spec.secretStoreRef"
+    - expression: >-
+        !variables.usesOciVault ||
+        ((!has(object.spec.data) || object.spec.data.all(d, d.remoteRef.key.startsWith(variables.prefix))) &&
+         (!has(object.spec.dataFrom) || object.spec.dataFrom.all(f, has(f.extract) && f.extract.key.startsWith(variables.prefix))))
+      messageExpression: "'OCI Vault secret names must start with ' + variables.prefix + ' (dataFrom.find is not allowed)'"
+---
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicyBinding
+metadata:
+  name: oci-vault-secret-name-prefix
+spec:
+  policyName: oci-vault-secret-name-prefix
+  validationActions: ["Deny"]

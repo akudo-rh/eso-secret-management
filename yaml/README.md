@@ -14,6 +14,8 @@
 | `eso/oci/02-secretstore.yaml` | SecretStore (Namespace) | `<TARGET_NAMESPACE>` | OCI | 同上 §4.4 |
 | `eso/oci/03-externalsecret.yaml` | ExternalSecret (Namespace) | `<TARGET_NAMESPACE>` | OCI | 同上 §4.5 |
 | `eso/oci-wi-broker/*.yaml` | Workload Identity 用の自作ブローカー (Namespace・RBAC・ビルド・Deployment・Service・NetworkPolicy・ClusterSecretStore・ExternalSecret) | `oci-wi-broker` / `<TARGET_NAMESPACE>` | OCI | [oci-wi-broker.md](../docs/oci-wi-broker.md) §5 |
+| `eso/oci-apikey/01-clustersecretstore.yaml` | ClusterSecretStore (クラスタ)。API キーは `oci-eso-credentials` に置く | — | OCI | [oci-apikey-hardening.md](../docs/oci-apikey-hardening.md) §4.4 |
+| `eso/oci-apikey/02-validatingadmissionpolicy.yaml` | ValidatingAdmissionPolicy と Binding (クラスタ)。シークレット名の決まりを強制 | — | OCI | 同上 §3.3 |
 
 - スコープ: 「クラスタ」は Namespace に属さないリソース、「Namespace」は Namespace の中に作るリソース。
 - `ExternalSecretsConfig` (クラスタ) は手順書の中で直接作成するため、ファイルは置いていない。OpenShift 上の全リソースの一覧は [README 5.4](../README.md#54-openshift-上で作成するリソースとスコープ)。
